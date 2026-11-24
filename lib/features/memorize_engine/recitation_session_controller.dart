@@ -1,0 +1,701 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+
+import '../../core/audio_engine/audio_capture_service.dart';
+import '../../core/audio_engine/evaluation_mode.dart';
+import '../../core/audio_engine/muaalem/muaalem_engine.dart';
+import '../../core/audio_engine/scoring/scoring_engine.dart';
+import '../../core/database/models.dart';
+import '../../core/database/rafiq_database.dart';
+import '../../core/profile/hadr_setting.dart';
+import '../../core/profile/tajweed_setting.dart';
+import 'word_issue.dart';
+
+enum WordStatus { pending, correct, warning, uncertain, incorrect }
+
+/// Everything the UI shows for ONE ayah (the whole surah is displayed at once, so every ayah keeps its own state).
+class AyahProgress {
+  AyahProgress(int n)
+      : statuses = List<WordStatus>.filled(n, WordStatus.pending),
+        shakeTokens = List<int>.filled(n, 0),
+        lastTier = List<Tier?>.filled(n, null),
+        streak = List<int>.filled(n, 0),
+        verified = List<bool>.filled(n, false),
+        quickOk = List<WordVerdict?>.filled(n, null),
+        notes = List<List<EvidenceNote>>.generate(n, (int _) => <EvidenceNote>[]);
+
+  final List<WordStatus> statuses;
+  final List<int> shakeTokens;
+  final Map<int, List<WordIssue>> issues = <int, List<WordIssue>>{};
+  final List<Tier?> lastTier;
+  final List<int> streak;
+
+  /// Words already decided by a full-context pass: a later quick (live) verdict can no longer change them.
+  final List<bool> verified;
+  final List<List<EvidenceNote>> notes;
+
+  /// Latest quick-path "correct" verdict per word. NOT shown (a word that later flips would confuse the reader);
+  /// it only lets the ayah hand over to the next one and is committed at that moment, after which nothing changes.
+  final List<WordVerdict?> quickOk;
+  int currentWord = 0;
+  int lastWordIdx = -1;
+  bool complete = false;
+}
+
+/// Drives one recitation session over the ayahs of a single surah with the Muaalem-mini engine.
+///
+/// Live: while the reciter speaks, words behind the one being read are judged and shown (a word changes colour
+/// only after two consecutive identical live verdicts, to avoid flicker). When the recording stops, the engine
+/// judges the complete ayah once more and that final verdict replaces the live one.
+class RecitationSessionController extends ChangeNotifier {
+  RecitationSessionController({
+    required this.database,
+    required this.engine,
+    required this.capture,
+    required this.surah,
+    required this.ayahs,
+    required this.mode,
+    required this.engineAvailable,
+    int startAyahIndex = 0,
+  }) {
+    _verdictSub = engine.verdicts.listen(_onVerdict);
+    _prepareAyah(startAyahIndex);
+    HadrSetting.load().then((bool v) {
+      _hadr = v;
+      engine.hadrEnabled = v;
+      notifyListeners();
+    });
+    TajweedSetting.load().then((bool v) {
+      _tajweed = v;
+      engine.tajweedEnabled = v;
+      notifyListeners();
+    });
+  }
+
+  /// The user's checkbox "حدر": ticked = fast-recitation model path (letters and whole words only); unticked = normal. Off by default.
+  bool _hadr = false;
+  bool get hadrEnabled => _hadr;
+  void setHadrEnabled(bool v) {
+    if (v == _hadr) {
+      return;
+    }
+    _hadr = v;
+    engine.hadrEnabled = v;
+    HadrSetting.save(v);
+    notifyListeners();
+  }
+
+  /// The user's checkbox "رصد أحكام التجويد": off = only letters and harakat are judged. Applies at once (also mid-recitation).
+  bool _tajweed = true;
+  bool get tajweedEnabled => _tajweed;
+  void setTajweedEnabled(bool v) {
+    if (v == _tajweed) {
+      return;
+    }
+    _tajweed = v;
+    engine.tajweedEnabled = v;
+    TajweedSetting.save(v);
+    notifyListeners();
+  }
+
+  /// Provisional, hand-tuned (status GOLD5_V2 in the scoring engine); the level is not user-facing yet.
+  static const SensitivityLevel level = SensitivityLevel.balanced;
+
+  /// Continuous quiet after the last word was reached that ends the recording by itself (provisional).
+  static const double _quietLevel = 0.012;
+  static const int _quietMs = 1500;
+
+  final RafiqDatabase database;
+  final MuaalemEngine engine;
+  final AudioCaptureService capture;
+  final Surah surah;
+  final List<Ayah> ayahs;
+  final EvaluationMode mode;
+  final bool engineAvailable;
+
+  int ayahIndex = 0;
+  final Map<int, AyahProgress> _prog = <int, AyahProgress>{};
+
+  /// State of ayah [ai] (created on demand; the screen shows the whole surah).
+  AyahProgress progressFor(int ai) => _prog.putIfAbsent(ai, () => AyahProgress(ayahs[ai].words.length));
+  AyahProgress get _cur => progressFor(ayahIndex);
+  List<AyahWord> get targets => currentAyah.words;
+
+  /// Any word anywhere in the surah that is coloured amber/red (drives the "tap a coloured word" hint).
+  bool get hasIssuesAnywhere => _prog.values.any((AyahProgress p) => p.statuses.any((WordStatus st) =>
+      st == WordStatus.warning || st == WordStatus.incorrect || st == WordStatus.uncertain));
+  List<WordStatus> get statuses => _cur.statuses;
+  List<int> get shakeTokens => _cur.shakeTokens;
+  Map<int, List<WordIssue>> get wordIssues => _cur.issues;
+  int get currentWordIndex => _cur.currentWord;
+  set currentWordIndex(int v) => _cur.currentWord = v;
+  bool get ayahComplete => _cur.complete;
+  set ayahComplete(bool v) => _cur.complete = v;
+  List<Tier?> get _lastTier => _cur.lastTier;
+  List<int> get _streak => _cur.streak;
+  List<bool> get _verified => _cur.verified;
+  int get _lastWordIdx => _cur.lastWordIdx;
+  set _lastWordIdx(int v) => _cur.lastWordIdx = v;
+
+  /// Last ~0.4 s of microphone audio: handed to the next ayah's session when the recitation rolls over, so the
+  /// first word of the next ayah is never cut.
+  final List<Float32List> _tail = <Float32List>[];
+  int _tailSamples = 0;
+  static const int _tailKeep = 6400;
+
+  /// Every chunk of the CURRENT session with its start sample (engine timeline). When the reader goes straight on to the
+  /// next ayah (no pause), the new session is fed from where that ayah began, not just the last 0.4 s.
+  final List<Float32List> _sessChunks = <Float32List>[];
+  final List<int> _sessStarts = <int>[];
+  int _sessSamples = 0;
+  int _nextStart = -1;
+  static const int _handoverMargin = 5600; // 0.35 s before the detected start of the next ayah
+
+  bool listening = false;
+  bool busy = false;
+  bool surahComplete = false;
+  bool showFirstLetter = false;
+  String? errorMessage;
+
+  /// Soft, non-blocking live hint (cannot align / too noisy) shown while recording.
+  String? liveHint;
+  final List<double> levels = <double>[];
+
+  /// Perf of the last session (inference time, real-time factor, verdict lag), for the About sheet.
+  Map<String, Object?> lastPerf = const <String, Object?>{};
+
+  /// Perf/quality of the latest live verdict (input-quality dot while recording).
+  Map<String, Object?> livePerf = const <String, Object?>{};
+
+  StreamSubscription<EngineVerdict>? _verdictSub;
+  int _sid = 0;
+  bool _disposed = false;
+  bool _finishing = false;
+
+  int _quietSinceMs = -1;
+  Timer? _advanceTimer;
+  Timer? _finishGuard;
+
+  Ayah get currentAyah => ayahs[ayahIndex];
+
+  void _prepareAyah(int index) {
+    ayahIndex = index.clamp(0, ayahs.length - 1);
+    _prog[ayahIndex] = AyahProgress(currentAyah.words.length);
+    _quietSinceMs = -1;
+  }
+
+  void _notify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  Future<void> toggleListening() async {
+    if (busy) {
+      return;
+    }
+    if (listening) {
+      await stopListening();
+    } else {
+      await startListening();
+    }
+  }
+
+  Future<void> startListening() async {
+    if (!engineAvailable || !engine.isReady) {
+      errorMessage = 'النموذج الصوتي غير جاهز بعد.';
+      _notify();
+      return;
+    }
+    busy = true;
+    errorMessage = null;
+    liveHint = null;
+    _cancelAdvance();
+    _notify();
+    try {
+      if (!await capture.requestPermission()) {
+        errorMessage = 'لا يمكن التصحيح دون إذن الميكروفون. فعّله من إعدادات الجهاز.';
+        return;
+      }
+      if (ayahComplete || statuses.any((WordStatus s) => s != WordStatus.pending)) {
+        _prepareAyah(ayahIndex);
+      }
+      _finishing = false;
+      _sid = engine.beginSession(surah.id, currentAyah.number, level);
+      levels.clear();
+      _tail.clear();
+      _tailSamples = 0;
+      _resetSession();
+      await capture.start((Float32List samples, double level) {
+        if (_sid == 0 || _finishing) {
+          return;
+        }
+        _tail.add(samples);
+        _tailSamples += samples.length;
+        while (_tail.length > 1 && _tailSamples - _tail.first.length >= _tailKeep) {
+          _tailSamples -= _tail.removeAt(0).length;
+        }
+        _sessChunks.add(samples);
+        _sessStarts.add(_sessSamples);
+        _sessSamples += samples.length;
+        engine.feed(_sid, samples);
+        levels.add(level);
+        if (levels.length > 48) {
+          levels.removeAt(0);
+        }
+        _checkQuiet(level);
+        _notify();
+      });
+      listening = true;
+    } catch (e) {
+      errorMessage = 'تعذّر بدء الاستماع. تأكد من إذن الميكروفون ثم أعد المحاولة.';
+    } finally {
+      busy = false;
+      _notify();
+    }
+  }
+
+  void _checkQuiet(double level) {
+    final int last = targets.length - 1;
+    if (_lastWordIdx < last) {
+      _quietSinceMs = -1;
+      return;
+    }
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    if (level >= _quietLevel) {
+      _quietSinceMs = -1;
+    } else if (_quietSinceMs < 0) {
+      _quietSinceMs = now;
+    } else if (now - _quietSinceMs >= _quietMs) {
+      _quietSinceMs = -1;
+      unawaited(stopListening());
+    }
+  }
+
+  /// Stops the microphone and asks the engine for the final verdict of the whole ayah.
+  Future<void> stopListening() async {
+    if (!listening || _finishing) {
+      return;
+    }
+    _finishing = true;
+    busy = true;
+    _notify();
+    try {
+      await capture.stop();
+    } catch (_) {}
+    listening = false;
+    if (_sid != 0) {
+      final int sid = _sid;
+      engine.finish(sid);
+      _finishGuard?.cancel();
+      _finishGuard = Timer(const Duration(seconds: 25), () {
+        if (!_disposed && _sid == sid && busy) {
+          errorMessage = 'تأخّر محرك التصحيح في الردّ. أعد المحاولة.';
+          busy = false;
+          _finishing = false;
+          _sid = 0;
+          _notify();
+        }
+      });
+    }
+    _notify();
+  }
+
+  void _onVerdict(EngineVerdict v) {
+    if (_disposed || v.sid != _sid) {
+      return;
+    }
+    if (v.error != null) {
+      errorMessage = v.error;
+      if (v.isFinal) {
+        busy = false;
+        _finishing = false;
+      }
+      _notify();
+      return;
+    }
+    if (v.words.length != targets.length) {
+      errorMessage = 'عدد كلمات مرجع النطق (${v.words.length}) لا يطابق نص الآية (${targets.length}).';
+      busy = false;
+      _notify();
+      return;
+    }
+    final bool fromLive = v.perf['role'] != 'verify';
+    if (fromLive) {
+      livePerf = v.perf;
+    }
+    final double audioMs = (v.perf['audioMs'] as num?)?.toDouble() ?? 0;
+    final double snr = (v.perf['snrDb'] as num?)?.toDouble() ?? 99;
+    final bool anyReached = v.words.any((WordVerdict w) => w.reached);
+    if (!fromLive) {
+      // the full-context worker lags by a pass: it never touches the live hints
+    } else if (!v.isFinal && snr < 8 && audioMs > 2000) {
+      liveHint = 'الضوضاء مرتفعة جدًا فلا أستطيع الحكم. ابتعد عن الضجيج وقرّب الهاتف من فمك.';
+    } else if (!v.isFinal && !anyReached && audioMs > 5000) {
+      liveHint = 'لم أتعرّف على القراءة بعد. اقرأ الآية المعروضة بصوت واضح وقرّب الهاتف.';
+    } else {
+      liveHint = null;
+    }
+    if (v.nextStartSample >= 0) {
+      _nextStart = v.nextStartSample; // the reader is already in the next ayah: latest estimate of where it began
+    }
+    int reached = -1;
+    for (int i = 0; i < v.words.length; i++) {
+      if (v.words[i].reached) {
+        reached = i;
+      }
+    }
+    if (reached > _lastWordIdx) {
+      _lastWordIdx = reached; // the cursor only moves forward (the verify worker lags behind the live one)
+    }
+    currentWordIndex = _lastWordIdx < 0 ? 0 : _lastWordIdx;
+    for (int i = 0; i < v.words.length; i++) {
+      final WordVerdict w = v.words[i];
+      if (w.tier == null) {
+        continue;
+      }
+      if (_verified[i] && !w.verified && !v.isFinal) {
+        continue;
+      }
+      if (w.verified || v.isFinal) {
+        _verified[i] = true;
+      }
+      _streak[i] = _lastTier[i] == w.tier ? _streak[i] + 1 : 1;
+      _lastTier[i] = w.tier;
+      // A word is coloured ONLY by a full-context decision (verified/final): never green first and re-judged later.
+      // A quick "correct" is remembered silently (quickOk) so the hand-over to the next ayah does not wait.
+      if (v.isFinal || w.verified) {
+        _apply(i, w);
+        _cur.quickOk[i] = null;
+      } else if (w.tier == Tier.ok && statuses[i] == WordStatus.pending) {
+        _cur.quickOk[i] = w;
+      }
+    }
+    if (!v.isFinal && listening && !_finishing && _everyWordDecided()) {
+      if (ayahIndex < ayahs.length - 1) {
+        _rollOver();
+      } else {
+        unawaited(stopListening());
+      }
+    }
+    if (v.isFinal) {
+      liveHint = null;
+      _finishGuard?.cancel();
+      lastPerf = v.perf;
+      if (v.perf['noisy'] == true) {
+        errorMessage = 'ضوضاء الخلفية عالية: التنبيهات الحمراء خُفّضت إلى «غير حاسم». جرّب مكاناً أهدأ.';
+      }
+      busy = false;
+      _finishing = false;
+      _sid = 0;
+      _onFinal(v);
+    }
+    _notify();
+  }
+
+  void _apply(int i, WordVerdict w) {
+    final WordStatus next = switch (w.tier!) {
+      Tier.ok => WordStatus.correct,
+      Tier.doubt => WordStatus.uncertain,
+      Tier.error => WordStatus.incorrect,
+    };
+    if (next == WordStatus.incorrect && statuses[i] != WordStatus.incorrect) {
+      shakeTokens[i]++;
+    }
+    statuses[i] = next;
+    _cur.notes[i] = w.notes;
+    if (next == WordStatus.correct) {
+      wordIssues.remove(i);
+    } else {
+      wordIssues[i] = _issuesFor(w);
+    }
+  }
+
+  static String _mark(String sym) => 'ـ$sym';
+
+  /// Arabic explanation of a v2 tajweed event (null = fall back to the generic vowel/letter wording).
+  WordIssue? _eventIssue(EvidenceNote n, String lead, bool sure) {
+    switch (n.eventKind) {
+      case 'madd':
+        final bool tooShort = n.maddLegal != null && n.maddLegal![0] >= 4;
+        final String legal = n.maddLegal == null
+            ? ''
+            : (n.maddLegal![0] == n.maddLegal![1] ? ' (المطلوب ${n.maddLegal![0]} حركات)' : ' (المطلوب ${n.maddLegal![0]}–${n.maddLegal![1]} حركات)');
+        return WordIssue(
+          category: 'المدّ',
+          text: '$leadمقدار المدّ لا يوافق المطلوب$legal${tooShort ? ' — بدا قصيرًا' : ''}.',
+          tip: 'راجع مقدار المدّ: الطبيعي حركتان، واللازم ست حركات.',
+          hard: sure,
+        );
+      case 'ghunna_ikhfa':
+        return WordIssue(category: 'الإخفاء والغنّة', text: '$leadالإخفاء أو الغنّة لم تُسمع كما ينبغي.', tip: 'أخفِ النون الساكنة/التنوين بغنّة مقدارها حركتان.', hard: sure);
+      case 'nasal_plain':
+        return WordIssue(category: 'الإظهار', text: '$leadحرف النون/الميم نُطق بغنّة زائدة أو إخفاء في موضع إظهار.', tip: 'أظهر الحرف دون غنّة زائدة.', hard: sure);
+      case 'iqlab_shafawi':
+        return WordIssue(category: 'الإقلاب/الإخفاء الشفوي', text: '$leadالإقلاب أو الإخفاء الشفوي لم يُسمع كما ينبغي.', tip: 'اقلب النون ميمًا مخفاة بغنّة، وأطبق الشفتين برفق.', hard: sure);
+      case 'ghunna_shadda':
+        return WordIssue(category: 'الغنّة', text: '$leadغنّة النون/الميم المشدّدة ناقصة.', tip: 'أتمّ الغنّة بمقدار حركتين.', hard: sure);
+      case 'shadda_idgham':
+        return WordIssue(category: 'التشديد/الإدغام', text: '$leadالتشديد أو الإدغام لم يُسمع بوضوح.', tip: 'شدّد الحرف وأدغمه كما في التلاوة.', hard: sure);
+      case 'qalqala':
+        return WordIssue(category: 'القلقلة', text: '$leadالقلقلة لم تُسمع.', tip: 'اقلقل الحرف الساكن (ق ط ب ج د) بنبرة خفيفة.', hard: sure);
+      case 'wasl_vowel':
+        final List<int> r = (n.eventDetail ?? '').runes.toList(); // heard + expected
+        return WordIssue(
+          category: 'الوصل',
+          text: '$leadنطقتَ حركة آخر الكلمة عند الوصل ${r.isNotEmpty ? _mark(String.fromCharCode(r[0])) : ''} والصواب ${r.length > 1 ? _mark(String.fromCharCode(r[1])) : ''}.',
+          tip: 'عند وصل الآية بما بعدها يُنطق آخر حرف بحركته كما في المصحف.',
+          hard: sure,
+        );
+      case 'waqf_vowel':
+        return WordIssue(
+          category: 'الوقف',
+          text: '$leadوقفتَ على آخر الكلمة بالحركة «${_mark(n.eventDetail ?? '')}»، والصواب الوقف بالسكون.',
+          tip: 'عند الوقف على آخر الآية أسكن الحرف الأخير ولا تنطق حركته.',
+          hard: sure,
+        );
+      case 'word_missing':
+        return WordIssue(category: 'الحذف', text: '${lead}لم نسمع هذه الكلمة.', tip: 'أعد قراءتها.', hard: sure);
+      case 'repeat':
+        return WordIssue(category: 'التكرار', text: '${lead}كرّرتَ الكلمة.', tip: 'اقرأ الكلمة مرة واحدة ثم تابع.', hard: sure);
+      case 'sukun':
+        return WordIssue(category: 'السكون', text: '$leadالحرف «${n.sym}» ساكن لكنه نُطق متحرّكًا.', tip: 'أسكن الحرف دون حركة.', hard: sure);
+    }
+    return null;
+  }
+
+  List<WordIssue> _issuesFor(WordVerdict w) {
+    final List<WordIssue> out = <WordIssue>[];
+    for (final EvidenceNote n in w.notes) {
+      final bool sure = n.tier == Tier.error;
+      final String lead = sure ? '' : 'غير حاسم: ';
+      final WordIssue? ev = _eventIssue(n, lead, sure);
+      if (ev != null) {
+        out.add(ev);
+        continue;
+      }
+      switch (n.cls) {
+        case 'vowel':
+          out.add(WordIssue(
+            category: 'الحركة',
+            text: n.decoded == null
+                ? '$leadلم تُسمع الحركة ${_mark(n.sym)} كما ينبغي.'
+                : '$leadالمتوقع ${_mark(n.sym)} وسُمع ${_mark(n.decoded!)}.',
+            tip: 'أعد الكلمة وانتبه لحركة الحرف.',
+            hard: sure,
+          ));
+        case 'madd':
+          out.add(WordIssue(
+            category: 'المدّ',
+            text: '$leadطول المدّ خارج المدى المسموح.',
+            tip: 'راجع مقدار المدّ في هذه الكلمة.',
+            hard: sure,
+          ));
+        case 'ghunna':
+          out.add(WordIssue(
+            category: 'الغنّة',
+            text: '$leadالغنّة لم تُسمع بالمقدار المطلوب.',
+            tip: 'أعد الكلمة مع إظهار الغنّة.',
+            hard: sure,
+          ));
+        default:
+          out.add(WordIssue(
+            category: 'الحرف',
+            text: n.decoded == null
+                ? '$leadلم يُسمع الحرف «${n.sym}» كما ينبغي.'
+                : '$leadالمتوقع «${n.sym}» وسُمع «${n.decoded}».',
+            tip: 'أعد الكلمة ببطء ووضوح.',
+            hard: sure,
+          ));
+      }
+    }
+    if (out.isEmpty) {
+      out.add(const WordIssue(
+        category: 'ملاحظة',
+        text: 'لاحظنا اختلافًا في نطق هذه الكلمة.',
+        tip: 'أعد قراءتها ببطء ووضوح.',
+      ));
+    }
+    return out;
+  }
+
+  /// All words of the current ayah have a verdict on screen and the last one was reached.
+  bool _everyWordDecided() {
+    final AyahProgress p = _cur;
+    return p.lastWordIdx == p.statuses.length - 1 &&
+        Iterable<int>.generate(p.statuses.length).every((int i) => p.statuses[i] != WordStatus.pending || p.quickOk[i] != null);
+  }
+
+  /// Seamless hand-over: the reciter keeps speaking, the next ayah's session starts at once (no stop, no final pass).
+  void _rollOver() {
+    final int oldSid = _sid;
+    final int from = _nextStart < 0 ? -1 : math.max(0, _nextStart - _handoverMargin);
+    final List<Float32List> replay = <Float32List>[];
+    if (from >= 0) {
+      for (int i = 0; i < _sessChunks.length; i++) {
+        final Float32List c = _sessChunks[i];
+        final int end = _sessStarts[i] + c.length;
+        if (end <= from) {
+          continue;
+        }
+        final int skip = math.max(0, from - _sessStarts[i]);
+        replay.add(skip == 0 ? c : Float32List.sublistView(c, skip));
+      }
+    } else {
+      replay.addAll(_tail); // the previous ayah ended in silence: only the last 0.4 s belongs to the next one
+    }
+    for (int i = 0; i < _cur.quickOk.length; i++) {
+      final WordVerdict? q = _cur.quickOk[i];
+      if (q != null && statuses[i] == WordStatus.pending) {
+        _apply(i, q); // final decision of an ayah we are leaving: shown once, never revised
+      }
+      _cur.quickOk[i] = null;
+    }
+    _completeAyah(ayahIndex);
+    ayahIndex++;
+    _prepareAyah(ayahIndex);
+    _sid = engine.beginSession(surah.id, currentAyah.number, level);
+    engine.cancel(oldSid);
+    _resetSession();
+    for (final Float32List chunk in replay) {
+      _sessChunks.add(chunk);
+      _sessStarts.add(_sessSamples);
+      _sessSamples += chunk.length;
+      engine.feed(_sid, chunk);
+    }
+    liveHint = null;
+    errorMessage = null;
+  }
+
+  void _resetSession() {
+    _sessChunks.clear();
+    _sessStarts.clear();
+    _sessSamples = 0;
+    _nextStart = -1;
+  }
+
+  /// Marks ayah [ai] finished: records the result and logs the mistakes.
+  void _completeAyah(int ai) {
+    final AyahProgress p = progressFor(ai);
+    final Ayah ayah = ayahs[ai];
+    int ok = 0;
+    for (int i = 0; i < p.statuses.length; i++) {
+      if (p.statuses[i] == WordStatus.correct) {
+        ok++;
+      }
+      if (p.statuses[i] == WordStatus.incorrect) {
+        final EvidenceNote? n = p.notes[i].isEmpty ? null : p.notes[i].first;
+        unawaited(database
+            .logMistake(
+              ayahId: ayah.id,
+              wordPosition: i,
+              wordText: ayah.words[i].text,
+              ruleType: n?.eventKind ?? n?.cls ?? 'word',
+              message: 'خطأ في النطق',
+            )
+            .catchError((Object _) {}));
+      }
+    }
+    p.complete = true;
+    unawaited(database
+        .recordAyahResult(
+          ayahId: ayah.id,
+          wordsChecked: p.statuses.length,
+          wordsCorrect: ok,
+          tajweedChecked: p.statuses.length,
+          tajweedPassed: ok,
+        )
+        .catchError((Object _) {}));
+  }
+
+  void _onFinal(EngineVerdict v) {
+    if (statuses.any((WordStatus s) => s == WordStatus.pending)) {
+      // Some words were never heard: nothing is recorded and nothing is shown as correct for them.
+      errorMessage = 'لم تُسمع كل كلمات الآية. أعد القراءة من البداية أو أكمل الباقي.';
+      return;
+    }
+    final bool allOk = statuses.every((WordStatus s) => s == WordStatus.correct);
+    _completeAyah(ayahIndex);
+    if (ayahIndex >= ayahs.length - 1) {
+      surahComplete = true;
+    } else if (allOk) {
+      _advanceTimer = Timer(const Duration(milliseconds: 600), () {
+        if (!_disposed && ayahComplete && !listening) {
+          nextAyah();
+        }
+      });
+    }
+  }
+
+  void _cancelAdvance() {
+    _advanceTimer?.cancel();
+    _advanceTimer = null;
+  }
+
+  Future<void> _stopIfListening() async {
+    _cancelAdvance();
+    if (listening) {
+      _finishing = true;
+      try {
+        await capture.stop();
+      } catch (_) {}
+      listening = false;
+    }
+    if (_sid != 0) {
+      engine.cancel(_sid);
+      _sid = 0;
+    }
+    busy = false;
+    _finishing = false;
+  }
+
+  Future<void> _goTo(int index, {bool fresh = false}) async {
+    await _stopIfListening();
+    errorMessage = null;
+    surahComplete = false;
+    if (fresh) {
+      _prepareAyah(index);
+    } else {
+      ayahIndex = index.clamp(0, ayahs.length - 1);
+      _quietSinceMs = -1;
+    }
+    _notify();
+  }
+
+  Future<void> nextAyah() async {
+    if (ayahIndex < ayahs.length - 1) {
+      await _goTo(ayahIndex + 1);
+    }
+  }
+
+  Future<void> previousAyah() async {
+    if (ayahIndex > 0) {
+      await _goTo(ayahIndex - 1);
+    }
+  }
+
+  /// Tapping an ayah in the mushaf view: the next recitation starts from it.
+  Future<void> jumpToAyah(int index) => _goTo(index);
+
+  Future<void> restartAyah() => _goTo(ayahIndex, fresh: true);
+
+  void toggleFirstLetter() {
+    showFirstLetter = !showFirstLetter;
+    _notify();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _cancelAdvance();
+    _finishGuard?.cancel();
+    unawaited(_verdictSub?.cancel());
+    if (_sid != 0) {
+      engine.cancel(_sid);
+    }
+    unawaited(capture.dispose());
+    super.dispose();
+  }
+}

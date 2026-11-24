@@ -1,0 +1,367 @@
+{
+ "correct": {
+  "c00": {
+   "src": "صحيح_104_ترتيل.wav",
+   "s": 104,
+   "a0": 4,
+   "a1": 4
+  },
+  "c01": {
+   "src": "صحيح_104_حدر.wav",
+   "s": 104,
+   "a0": 4,
+   "a1": 4
+  },
+  "c02": {
+   "src": "صحيح_105_ترتيل.wav",
+   "s": 105,
+   "a0": 4,
+   "a1": 4
+  },
+  "c03": {
+   "src": "صحيح_105_حدر.wav",
+   "s": 105,
+   "a0": 4,
+   "a1": 4
+  },
+  "c04": {
+   "src": "صحيح_108_ترتيل.wav",
+   "s": 108,
+   "a0": 1,
+   "a1": 3
+  },
+  "c05": {
+   "src": "صحيح_108_حدر.wav",
+   "s": 108,
+   "a0": 1,
+   "a1": 3
+  },
+  "c06": {
+   "src": "صحيح_110_ترتيل.wav",
+   "s": 110,
+   "a0": 1,
+   "a1": 3
+  },
+  "c07": {
+   "src": "صحيح_110_حدر.wav",
+   "s": 110,
+   "a0": 1,
+   "a1": 3
+  },
+  "c08": {
+   "src": "صحيح_111_ترتيل.wav",
+   "s": 111,
+   "a0": 1,
+   "a1": 5
+  },
+  "c09": {
+   "src": "صحيح_111_حدر.wav",
+   "s": 111,
+   "a0": 1,
+   "a1": 5
+  },
+  "c10": {
+   "src": "صحيح_112_ترتيل.wav",
+   "s": 112,
+   "a0": 1,
+   "a1": 4
+  },
+  "c11": {
+   "src": "صحيح_112_حدر.wav",
+   "s": 112,
+   "a0": 1,
+   "a1": 4
+  },
+  "c12": {
+   "src": "صحيح_2_ترتيل.wav",
+   "s": 2,
+   "a0": 255,
+   "a1": 255
+  },
+  "c13": {
+   "src": "صحيح_2_حدر.wav",
+   "s": 2,
+   "a0": 255,
+   "a1": 255
+  },
+  "c14": {
+   "src": "2_27_hadr.wav",
+   "s": 2,
+   "a0": 27,
+   "a1": 27
+  },
+  "c15": {
+   "src": "2_27_tarteel.wav",
+   "s": 2,
+   "a0": 27,
+   "a1": 27
+  },
+  "c16": {
+   "src": "2_5_hadr.wav",
+   "s": 2,
+   "a0": 5,
+   "a1": 5
+  },
+  "c17": {
+   "src": "2_5_tarteel.wav",
+   "s": 2,
+   "a0": 5,
+   "a1": 5
+  },
+  "c18": {
+   "src": "2_8_hadr.wav",
+   "s": 2,
+   "a0": 8,
+   "a1": 8
+  },
+  "c19": {
+   "src": "2_8_tarteel.wav",
+   "s": 2,
+   "a0": 8,
+   "a1": 8
+  },
+  "c20": {
+   "src": "own1.wav (owner voice, 79:42-46)",
+   "s": 79,
+   "a0": 42,
+   "a1": 46,
+   "file": "own1"
+  },
+  "c21": {
+   "src": "own2 (owner voice, Taha 20:1-5, after isti'adha+basmala)",
+   "s": 20,
+   "a0": 1,
+   "a1": 5,
+   "file": "own2"
+  },
+  "c22": {
+   "src": "own3 (owner voice, Al-Isra 17:1-3)",
+   "s": 17,
+   "a0": 1,
+   "a1": 3,
+   "file": "own3"
+  }
+ },
+ "wrong": {
+  "w00": {
+   "src": "20261116-190316.wav",
+   "item": "10",
+   "s": 112,
+   "a": 4,
+   "targets": [
+    0
+   ],
+   "type": "sukun_moved",
+   "partial_words": null
+  },
+  "w01": {
+   "src": "20261116-190329.wav",
+   "item": "11",
+   "s": 1,
+   "a": 6,
+   "targets": [
+    1
+   ],
+   "type": "sub_ص/س",
+   "partial_words": null
+  },
+  "w02": {
+   "src": "20261116-190342.wav",
+   "item": "12",
+   "s": 112,
+   "a": 4,
+   "targets": [
+    1,
+    3
+   ],
+   "type": "sub_ك/ق",
+   "partial_words": null
+  },
+  "w03": {
+   "src": "20261116-190355.wav",
+   "item": "13",
+   "s": 110,
+   "a": 1,
+   "targets": [
+    0
+   ],
+   "type": "sub_ذ/ز",
+   "partial_words": null
+  },
+  "w04": {
+   "src": "20261116-190416.wav",
+   "item": "9/14",
+   "s": 108,
+   "a": 1,
+   "targets": [
+    0,
+    1
+   ],
+   "type": "tashdid/madd",
+   "partial_words": null
+  },
+  "w05": {
+   "src": "20261116-190435.wav",
+   "item": "15",
+   "s": 110,
+   "a": 1,
+   "targets": [
+    0
+   ],
+   "type": "madd_tabii_long",
+   "partial_words": null
+  },
+  "w06": {
+   "src": "20261116-190447.wav",
+   "item": "16",
+   "s": 1,
+   "a": 7,
+   "targets": [
+    8
+   ],
+   "type": "madd_lazim_short",
+   "partial_words": null
+  },
+  "w07": {
+   "src": "20261116-190517.wav",
+   "item": "17",
+   "s": 110,
+   "a": 1,
+   "targets": [
+    2
+   ],
+   "type": "word_deleted",
+   "partial_words": null
+  },
+  "w08": {
+   "src": "20261116-190528.wav",
+   "item": "18",
+   "s": 112,
+   "a": 2,
+   "targets": [
+    1
+   ],
+   "type": "word_repeated",
+   "partial_words": null
+  },
+  "w09": {
+   "src": "الخطا الاول عدم القلقله في احد.wav",
+   "item": "1",
+   "s": 112,
+   "a": 1,
+   "targets": [
+    3
+   ],
+   "type": "qalqala",
+   "partial_words": null
+  },
+  "w10": {
+   "src": "الخطا الثالث.wav",
+   "item": "3",
+   "s": 104,
+   "a": 4,
+   "targets": [
+    1
+   ],
+   "type": "iqlab",
+   "partial_words": null
+  },
+  "w11": {
+   "src": "الخطا الثاني.wav",
+   "item": "2",
+   "s": 111,
+   "a": 1,
+   "targets": [
+    0,
+    4
+   ],
+   "type": "qalqala",
+   "partial_words": null
+  },
+  "w12": {
+   "src": "الخطا الخامس.wav",
+   "item": "5",
+   "s": 2,
+   "a": 5,
+   "targets": [
+    3,
+    4
+   ],
+   "type": "idgham_with_ghunna",
+   "partial_words": null
+  },
+  "w13": {
+   "src": "الخطا الرابع.wav",
+   "item": "4",
+   "s": 2,
+   "a": 8,
+   "targets": [
+    2,
+    3
+   ],
+   "type": "idgham_no_ghunna",
+   "partial_words": 6
+  },
+  "w14": {
+   "src": "الخطا السادس.wav",
+   "item": "6",
+   "s": 105,
+   "a": 4,
+   "targets": [
+    0,
+    1
+   ],
+   "type": "ikhfa_shafawi_izhar",
+   "partial_words": null
+  },
+  "w15": {
+   "src": "الخطا العاشر.wav",
+   "item": "9/14",
+   "s": 108,
+   "a": 1,
+   "targets": [
+    0,
+    1
+   ],
+   "type": "tashdid/madd",
+   "partial_words": null
+  },
+  "w_v7": {
+   "src": "الخطا السابع.wav",
+   "item": "v7",
+   "s": 108,
+   "a": 1,
+   "targets": [
+    0,
+    1
+   ],
+   "type": "vowel_swap (word-final / initial vowel changed)",
+   "partial_words": null
+  },
+  "w_v8": {
+   "src": "الخطا الثامن.wav",
+   "item": "v8",
+   "s": 108,
+   "a": 1,
+   "targets": [
+    1
+   ],
+   "type": "vowel_swap (word-final / initial vowel changed)",
+   "partial_words": null
+  },
+  "w_v9v": {
+   "src": "الخطا التاسع.wav",
+   "item": "v9v",
+   "s": 110,
+   "a": 1,
+   "targets": [
+    1,
+    2,
+    3
+   ],
+   "type": "vowel_swap (word-final / initial vowel changed)",
+   "partial_words": null
+  }
+ },
+ "model": "tajweed-v2 student (float stem convs, shipped file), chunk levels (4,1,0.8) [a] and (1,4,0.6) [b]; <tag>_<k> = 25 fps, <tag>50_<k> = 50 fps log-probs, lead dropped"
+}

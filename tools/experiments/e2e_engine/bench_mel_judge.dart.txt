@@ -1,0 +1,67 @@
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import '/home/claude/proj/lib/core/audio_engine/frontend/whisper_mel.dart';
+import '/home/claude/proj/lib/core/audio_engine/scoring/ctc_math.dart';
+import '/home/claude/proj/lib/core/audio_engine/scoring/qps_reference.dart';
+import '/home/claude/proj/lib/core/audio_engine/scoring/qps_vocab.dart';
+import '/home/claude/proj/lib/core/audio_engine/scoring/scoring_engine.dart';
+
+const P = '/home/claude/proj';
+void main(List<String> args) {
+  // ---- 1. mel
+  final fb = File('$P/assets/frontend/whisper_mel_filters_201x80.f32').readAsBytesSync();
+  final mel = WhisperMel(melFilters: Float32List.view(fb.buffer, fb.offsetInBytes, fb.lengthInBytes ~/ 4));
+  final wav = File('/home/claude/bench/r55_3x.wav').readAsBytesSync();
+  final pcm = Int16List.view(wav.buffer, wav.offsetInBytes + 44, (wav.length - 44) ~/ 2);
+  final n = 16000 * 20;
+  final audio = Float32List(n);
+  for (int i = 0; i < n; i++) audio[i] = pcm[i] / 32768.0;
+  final total = WhisperMel.frameCount(n);
+  final raw = Float32List(total * 80);
+  final sw = Stopwatch()..start();
+  for (int f = 0; f < total; f++) mel.rawFrame(audio, n, f, raw, f * 80);
+  final ms = sw.elapsedMicroseconds / 1000.0;
+  print('MEL: ${ms.toStringAsFixed(0)} ms for 20 s audio -> ${(ms / 20).toStringAsFixed(1)} ms per audio second (rho_mel=${(ms / 20000).toStringAsFixed(3)})');
+  // finishWindow on 4s
+  sw..reset()..start();
+  for (int k = 0; k < 20; k++) WhisperMel.finishWindow(Float32List.sublistView(raw, 0, 400 * 80), 400);
+  print('finishWindow(4s): ${(sw.elapsedMicroseconds / 20000).toStringAsFixed(2)} ms');
+  // ---- 2. judge scaling with synthetic CTC-like logits
+  final qps = QpsReference.fromGzipBytes(File('$P/assets/qps_reference.bin').readAsBytesSync());
+  final QpsAyah a = qps.ayah(int.parse(args[0]), int.parse(args[1]));
+  final double tokPerSec = double.parse(args[2]);
+  print('ayah ${a.surah}:${a.ayah} words=${a.words.length} tokPerSec=$tokPerSec');
+  const v = kQpsClasses;
+  for (final int nw in <int>[3, 6, 10, 15, 20, 30, 45, 60, 90, 120]) {
+    if (nw > a.words.length) break;
+    final List<ExpectedWord> pre = a.words.sublist(0, nw);
+    final List<int> exp = <int>[];
+    for (final w in pre) for (final cp in w.wasl.runes) { if (cp == 0x20) continue; exp.add(kQpsVocab.indexOf(String.fromCharCode(cp))); }
+    final int frames = (exp.length / tokPerSec * 25).ceil() + 12;
+    final Float64List lg = Float64List(frames * v);
+    final rnd = math.Random(1);
+    for (int t = 0; t < frames; t++) { for (int c = 0; c < v; c++) lg[t * v + c] = -6 + rnd.nextDouble(); lg[t * v] = 4; }
+    for (int i = 0; i < exp.length; i++) { final t = 6 + (i * (frames - 12) / exp.length).floor(); lg[t * v] = -2; lg[t * v + exp[i]] = 8; }
+    final Float64List l50 = Float64List(frames * 2 * v);
+    for (int t = 0; t < frames * 2; t++) for (int c = 0; c < v; c++) l50[t * v + c] = lg[(t ~/ 2) * v + c];
+    // warm
+    judgeAyah(lg, frames, pre, lp50: l50, frames50: frames * 2);
+    final sj = Stopwatch()..start();
+    const reps = 5;
+    for (int r = 0; r < reps; r++) judgeAyah(lg, frames, pre, lp50: l50, frames50: frames * 2);
+    final jms = sj.elapsedMicroseconds / 1000.0 / reps;
+    final lpC = logSoftmax(lg, v, 1.0);
+    sj..reset()..start();
+    for (int r = 0; r < reps; r++) {
+      final d = greedyDecode(lpC, v, frames);
+      final e = prefixEnd(exp, d.tokens);
+      editAlign(exp.sublist(0, e), d.tokens);
+    }
+    final rms = sj.elapsedMicroseconds / 1000.0 / reps;
+    sj..reset()..start();
+    for (int r = 0; r < reps; r++) viterbiSpans(lpC, v, frames, exp);
+    final vms = sj.elapsedMicroseconds / 1000.0 / reps;
+    print('words=$nw tokens=${exp.length} frames=$frames (${(frames / 25).toStringAsFixed(1)}s): judgeAyah=${jms.toStringAsFixed(1)} ms  [viterbi=${vms.toStringAsFixed(1)}]  reach(decode+prefixEnd+editAlign)=${rms.toStringAsFixed(1)} ms');
+  }
+}

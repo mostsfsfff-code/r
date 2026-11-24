@@ -1,0 +1,761 @@
+"""Python reference of the Rafiq 0.7.0 decision engine (pure numpy; the Dart port must mirror it 1:1).
+
+Input per ayah: logits[T,43] (25 fps, id 0 = blank) + expected reference (words from assets/qps_reference.bin).
+Steps (spec §5): free greedy decode + edit alignment -> forced Viterbi spans -> substitution-aware
+alignment-free CTC-GOP (local window) -> segment posterior mass -> per-class temperature -> tiers.
+No language model. No heuristic escalates a word. Final tokens of words are judged like any other.
+
+Thresholds in DEFAULT_CALIBRATION are UNCALIBRATED placeholders until tools/scoring_ref/calibrate.py is run on
+self-test data (spec §7); every report must say so (see `calibration_status`).
+"""
+from __future__ import annotations
+import json, math, os
+from dataclasses import dataclass, field
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+VOCAB = json.load(open(os.path.join(HERE, "phoneme_vocab.json")))["id_to_char"]
+CID = {c: i for i, c in enumerate(VOCAB)}
+BLANK = 0
+HARAKAT = "َُِ"
+MADD_SYMS = set("اۦۥ")  # QPS madd symbols; plain و/ي are consonants or leen and are NOT madd
+NEG = -1e30
+
+# Confusable consonant groups (spec §5.2). To be extended by the model's own confusion matrix on validation data.
+CONFUSABLE = ["صس", "ضدظ", "طت", "قكء", "حه", "عء", "غخ", "ذزظ", "ثس", "تث", "دذ", "شس", "جش"]
+
+DEFAULT_CALIBRATION = {
+    "version": 1,
+    "calibration_status": "GOLD5_V2",
+    "temperature": {"vowel": 1.0, "consonant": 1.0, "madd": 1.0, "ghunna": 1.0},
+    "window_frames": 10,
+    "context_tokens": 2,
+    # GOP (nats) = min over alternatives of (L_alt - L_canon): small/negative => alternative fits as well/better.
+    # per class: [tauHard, tauSoft]. PROVISIONAL: tuned by hand on the owner's two 103:3 recordings
+    # (rec_a fully correct, rec_b deliberate errors) -- see AUDIT/ENGINE docs. Replace with calibrate.py output.
+    # error = free-decode disagrees AND gop < tauHard; doubt = gop < tauSoft.
+    "tau": {
+        "vowel_sub": [-14.5, -13.0], "vowel_del": [-28.0, -17.9], "consonant_sub": [-11.0, -4.7],
+    },
+    "no_gop_sentinel": 99.0,
+    "madd_beats_error": 2, "madd_beats_doubt": 1,
+}
+LEVELS = {  # named sensitivity levels (spec §5.7): additive shifts in nats ('strict' = fewest flags, 'maximum' = most)
+    "strict": {"soft_shift": -1.0, "hard_shift": -1.0, "beat_doubt": False},
+    "balanced": {"soft_shift": 0.0, "hard_shift": 0.0, "beat_doubt": False},
+    "maximum": {"soft_shift": 2.0, "hard_shift": 1.0, "beat_doubt": True},
+}
+
+
+def log_softmax(x: np.ndarray, temperature: float = 1.0) -> np.ndarray:
+    z = x / temperature
+    z = z - z.max(axis=-1, keepdims=True)
+    return z - np.log(np.exp(z).sum(axis=-1, keepdims=True))
+
+
+def lse(a):
+    if len(a) == 0:  # mirrors lseColumn in ctc_math.dart (empty span -> NEG)
+        return NEG
+    m = np.max(a)
+    return m + math.log(np.sum(np.exp(a - m))) if m > NEG / 2 else NEG
+
+
+def ctc_nll(lp: np.ndarray, seq: list[int]) -> float:
+    """-log P(seq | lp) summed over ALL CTC alignments (forward algorithm). lp: [T,V] log-probs."""
+    T = lp.shape[0]
+    if not seq:
+        return float(-lp[:, BLANK].sum())
+    ext = [BLANK]
+    for s in seq:
+        ext += [s, BLANK]
+    S = len(ext)
+    e = np.array(ext)
+    skip = np.zeros(S, dtype=bool)
+    for i in range(2, S):
+        skip[i] = ext[i] != BLANK and ext[i] != ext[i - 2]
+    a = np.full(S, NEG)
+    a[0] = lp[0, BLANK]
+    if S > 1:
+        a[1] = lp[0, ext[1]]
+    for t in range(1, T):
+        p1 = np.concatenate(([NEG], a[:-1]))
+        p2 = np.concatenate(([NEG, NEG], a[:-2]))
+        p2 = np.where(skip, p2, NEG)
+        a = np.logaddexp(np.logaddexp(a, p1), p2) + lp[t, e]
+    tot = np.logaddexp(a[-1], a[-2]) if S > 1 else a[-1]
+    return float(-tot)
+
+
+def viterbi_spans(lp: np.ndarray, seq: list[int]):
+    """Forced alignment of seq to frames. Returns list of (start,end_exclusive) per token, or None if impossible."""
+    T = lp.shape[0]
+    ext = [BLANK]
+    for s in seq:
+        ext += [s, BLANK]
+    S = len(ext)
+    if T < len(seq):
+        return None
+    e = np.array(ext)
+    skip = np.array([i >= 2 and ext[i] != BLANK and ext[i] != ext[i - 2] for i in range(S)])
+    d = np.full(S, NEG)
+    d[0] = lp[0, BLANK]
+    d[1] = lp[0, ext[1]]
+    bp = np.zeros((T, S), dtype=np.int8)  # 0 stay, 1 from s-1, 2 from s-2
+    for t in range(1, T):
+        c0 = d
+        c1 = np.concatenate(([NEG], d[:-1]))
+        c2 = np.where(skip, np.concatenate(([NEG, NEG], d[:-2])), NEG)
+        st = np.stack([c0, c1, c2])
+        k = st.argmax(0)
+        d = st.max(0) + lp[t, e]
+        bp[t] = k
+    s = S - 1 if d[S - 1] >= d[S - 2] else S - 2
+    path = [0] * T
+    for t in range(T - 1, -1, -1):
+        path[t] = s
+        s -= int(bp[t, s])
+    spans: list[list[int]] = [[-1, -1] for _ in seq]
+    for t, st_ in enumerate(path):
+        if st_ % 2 == 1:
+            k = st_ // 2
+            if spans[k][0] < 0:
+                spans[k][0] = t
+            spans[k][1] = t + 1
+    return [tuple(x) for x in spans]
+
+
+def prefix_end(exp: list[int], dec: list[int], eps10: int = 4) -> int:
+    """Where in `exp` the decoded tokens END: argmin over i of 10*Levenshtein(exp[:i], dec) + eps10*(n-i)
+    (integer arithmetic so Dart gives the same tie-breaks; ties -> the smaller i). Lets a partial recitation be
+    aligned to the START of the ayah instead of being scattered by a global alignment."""
+    n, m = len(exp), len(dec)
+    col = [10 * i for i in range(n + 1)]          # distances for dec[:0]
+    for j in range(1, m + 1):
+        new = [10 * j] + [0] * n
+        for i in range(1, n + 1):
+            new[i] = min(col[i] + 10, new[i - 1] + 10, col[i - 1] + (0 if exp[i - 1] == dec[j - 1] else 10))
+        col = new
+    best, bi = None, 0
+    for i in range(n + 1):
+        c = col[i] + eps10 * (n - i)
+        if best is None or c < best:
+            best, bi = c, i
+    return bi
+
+
+def greedy_decode(lp: np.ndarray):
+    """CTC greedy decode -> (tokens, spans) with frame spans per emitted token."""
+    ids = lp.argmax(-1)
+    toks, spans, prev = [], [], -1
+    for t, i in enumerate(ids):
+        if i != BLANK and i != prev:
+            toks.append(int(i)); spans.append([t, t + 1])
+        elif i != BLANK and i == prev:
+            spans[-1][1] = t + 1
+        prev = i
+    return toks, [tuple(s) for s in spans]
+
+
+def edit_align(exp: list[int], dec: list[int]):
+    """Levenshtein alignment. Returns per-expected-token: ('match'|'sub'|'del', decoded_index|None) and
+    insertions: dict expected_index_after -> list of decoded indices inserted after that expected token (-1 = before first)."""
+    n, m = len(exp), len(dec)
+    D = np.zeros((n + 1, m + 1))
+    D[:, 0] = np.arange(n + 1) * 1.0
+    D[0, :] = np.arange(m + 1) * 1.0
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            D[i, j] = min(D[i - 1, j] + 1, D[i, j - 1] + 1, D[i - 1, j - 1] + (0 if exp[i - 1] == dec[j - 1] else 1))
+    i, j = n, m
+    res = [None] * n
+    ins: dict[int, list[int]] = {}
+    while i > 0 or j > 0:
+        if i > 0 and j > 0 and D[i, j] == D[i - 1, j - 1] + (0 if exp[i - 1] == dec[j - 1] else 1):
+            res[i - 1] = ("match" if exp[i - 1] == dec[j - 1] else "sub", j - 1)
+            i -= 1; j -= 1
+        elif i > 0 and D[i, j] == D[i - 1, j] + 1:
+            res[i - 1] = ("del", None)
+            i -= 1
+        else:
+            ins.setdefault(i - 1, []).append(j - 1)
+            j -= 1
+    return res, ins
+
+
+def token_class(ch: str) -> str:
+    if ch in HARAKAT:
+        return "vowel"
+    if ch in MADD_SYMS:
+        return "madd"
+    if ch in "نںمۜ":
+        return "ghunna"
+    return "consonant"
+
+
+def alternatives(ch: str):
+    """Perturbations for GOP (spec §5.2): returns list of replacement ids (None = deletion)."""
+    if ch in HARAKAT:
+        return [CID[h] for h in HARAKAT if h != ch] + [None]
+    out = []
+    for g in CONFUSABLE:
+        if ch in g:
+            out += [CID[c] for c in g if c != ch and c in CID]
+    return sorted(set(out))
+
+
+@dataclass
+class Cfg:
+    cal: dict = field(default_factory=lambda: json.loads(json.dumps(DEFAULT_CALIBRATION)))
+    level: str = "balanced"
+
+    def tau(self, cls: str):
+        hard, soft = self.cal["tau"][cls]
+        lv = LEVELS[self.level]
+        return hard + lv["hard_shift"], soft + lv["soft_shift"]
+
+
+def local_gop(lp: np.ndarray, seq: list[int], p: int, span, cfg: Cfg):
+    """GOP at token p with a local window (spec §5.2). Returns (gop, best_alt_id, l_canon, l_alt)."""
+    W, K = cfg.cal["window_frames"], cfg.cal["context_tokens"]
+    lo, hi = max(0, span[0] - W), min(lp.shape[0], span[1] + W)
+    a, b = max(0, p - K), min(len(seq), p + K + 1)
+    sub = seq[a:b]
+    q = p - a
+    seg = lp[lo:hi]
+    lc = ctc_nll(seg, sub)
+    best, bid, bl = math.inf, None, None
+    if not alternatives(VOCAB[seq[p]]):
+        return cfg.cal["no_gop_sentinel"], None, lc, None
+    for alt in alternatives(VOCAB[seq[p]]):
+        s2 = sub[:q] + ([] if alt is None else [alt]) + sub[q + 1:]
+        la = ctc_nll(seg, s2)
+        if la - lc < best:
+            best, bid, bl = la - lc, alt, la
+    return best, bid, lc, bl
+
+
+def segment_mass(lp: np.ndarray, span, sibling_ids: list[int]):
+    """log-sum-exp posterior of each sibling over the aligned segment plus one adjacent frame each side."""
+    lo, hi = max(0, span[0] - 1), min(lp.shape[0], span[1] + 1)
+    return {VOCAB[s]: float(lse(lp[lo:hi, s])) for s in sibling_ids}
+
+
+def build_expected(words: list[dict], final_stop: bool = True):
+    """Concatenate per-word wasl forms (waqf form for the last word of the ayah if final_stop).
+    Returns ids, word index per token, intervals {token_index: (lo, hi)} for free-length madd runs."""
+    ids, wmap, iv = [], [], {}
+    for i, w in enumerate(words):
+        s = w["wasl"]
+        base = len(ids)
+        pos_map = []                       # char position inside wasl -> token offset (letter names are separated by spaces)
+        for k, ch in enumerate(s):
+            pos_map.append(len(ids) - base)
+            if ch == " ":                  # 2:1, 3:1, 19:1, 20:1, 26:1, 36:1, 40:1 ...: a separator, not a sound
+                continue
+            ids.append(CID[ch]); wmap.append(i)
+        for pos, lo, hi in (w.get("intervals") or []):
+            iv[base + pos_map[pos]] = (lo, hi)
+    return ids, wmap, iv
+
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# v2 tajweed events (Hafs 'an 'Asim as written in QPS). Every event is judged by a local likelihood-ratio test
+# (margin = min over competing pronunciations of NLL(alt) - NLL(reference) on a local window); the thresholds
+# come from 5 certified-correct recordings plus reference perturbations (tools/gold). Small sample: see docs.
+# Madd length is judged by TIMING (CTC spikes make likelihood useless for long madd), relative to the clip's own tempo.
+# ---------------------------------------------------------------------------------------------------------------------
+NASAL_SYMS = set("نم")
+# kind -> (hard, soft). margin < hard => error ; margin < soft => doubt. None = never an error (weak evidence).
+EVENT_TAU = {   # tajweed-v2 student: hard = below the worst correct margin (23 correct clips incl. 3 owner recordings, 5 chunk levels); soft = 10th percentile of correct margins
+    "nasal_plain": (-16.0, -1.4), "ghunna_ikhfa": (-16.0, 1.0), "iqlab_shafawi": (-13.0, 0.0),
+    "ghunna_shadda": (-26.0, -7.7), "shadda_idgham": (None, -2.1), "qalqala": (-11.0, 0.0),
+    "sukun": (-32.0, -6.4),
+}
+EVENT_MESSAGE = {
+    "nasal_plain": "غُنّة/إخفاء في موضع إظهار", "ghunna_ikhfa": "الإخفاء أو الغُنّة غير مسموعة كما ينبغي",
+    "iqlab_shafawi": "الإقلاب أو الإخفاء الشفوي غير مسموع", "ghunna_shadda": "غُنّة النون/الميم المشدّدة ناقصة",
+    "shadda_idgham": "التشديد أو الإدغام غير مسموع", "qalqala": "القلقلة غير مسموعة",
+    "sukun": "حرف ساكن نُطق متحرّكًا", "repeat": "كلمة مكرَّرة", "word_missing": "كلمة محذوفة",
+}
+MADD_TEMPO_MIN_SAMPLES = 2
+
+
+def _event_kind(seq: list[str], p: int, q: int) -> str:
+    ch, n = seq[p], q - p + 1
+    if ch in HARAKAT: return "vowel"
+    if ch in MADD_SYMS: return "madd"
+    if ch == "ڇ": return "qalqala"
+    if ch == "ں": return "ghunna_ikhfa"
+    if ch == "۾": return "iqlab_shafawi"
+    if ch in NASAL_SYMS and n >= 3: return "ghunna_shadda"
+    if n >= 2: return "shadda_idgham"
+    if ch in NASAL_SYMS: return "nasal_plain"
+    return "consonant"
+
+
+def _event_alts(seq: list[str], p: int, q: int, kind: str):
+    ch, n = seq[p], q - p + 1
+    if kind == "qalqala": return [("delete", [])]
+    if kind == "ghunna_ikhfa":
+        return [("izhar_n", ["ن"]), ("delete", []), ("short", ["ں"] * max(1, n - 1)), ("long", ["ں"] * (n + 1))]
+    if kind == "iqlab_shafawi":
+        return [("izhar_n", ["ن"]), ("izhar_m", ["م"]), ("ikhfa_n", ["ں"] * 3), ("delete", [])]
+    if kind == "ghunna_shadda":
+        return [("short2", [ch] * max(1, n - 2)), ("short1", [ch] * max(1, n - 1)), ("long", [ch] * (n + 1))]
+    if kind == "shadda_idgham": return [("single", [ch]), ("long", [ch] * (n + 1))]
+    if kind == "nasal_plain": return [("ikhfa_ghunna", ["ں"] * 3), ("doubled", [ch, ch])]
+    if kind == "sukun": return [(f"+{h}", [ch, h]) for h in HARAKAT]
+    return []
+
+
+def _event_margin(lp, seq_syms, spans, p, q, alts, K=3, W=10):
+    a, b = max(0, p - K), min(len(seq_syms), q + 1 + K)
+    lo = max(0, spans[a][0] - W); hi = min(lp.shape[0], spans[b - 1][1] + W)
+    seg = lp[lo:hi]
+    canon = ctc_nll(seg, [CID[c] for c in seq_syms[a:b]])
+    best, name = math.inf, None
+    for nm, rep in alts:
+        local = seq_syms[a:p] + list(rep) + seq_syms[q + 1:b]
+        v = ctc_nll(seg, [CID[c] for c in local]) if local else ctc_nll(seg, [])
+        if v - canon < best: best, name = v - canon, nm
+    return best, name
+
+
+_RANK = {"ok": 0, "doubt": 1, "error": 2}
+
+
+def _raise(rec: dict, tier: str):
+    if _RANK[tier] > _RANK[rec["tier"]]: rec["tier"] = tier
+
+
+def madd_ratio_scale(spans, exp_syms, runs_, ivs):
+    """Tempo = median frames from the first symbol of a fixed 2-count madd to the next token; ratio 2.0 == 2 counts."""
+    ds = []
+    for (p, q) in runs_:
+        if exp_syms[p] in MADD_SYMS and q - p + 1 == 2 and ivs.get(p, (2, 2)) == (2, 2) and q + 1 < len(exp_syms):
+            ds.append(spans[q + 1][0] - spans[p][0])
+    return float(np.median(ds)) if len(ds) >= MADD_TEMPO_MIN_SAMPLES else None
+
+
+def judge_madd_ratio(r: float, lo: int, hi: int, level: str):
+    """Tier for a madd whose timing ratio (2.0 == two counts) is r and whose legal count range is [lo, hi].
+    Timing between CTC spikes is noisy (gold: natural 2-count = 1.1..4.4), so only gross violations are errors."""
+    if lo >= 4:                       # madd lazim / long: must be clearly longer than a natural madd
+        if r < 3.3: return "error"
+        if r < 4.5: return "doubt"
+        return "ok"
+    if r < 1.2: return "doubt"        # possibly shortened (never an error: spike timing is too noisy)
+    if hi <= 2:                       # fixed 2 counts: clearly stretched
+        if r > 12.0: return "error"   # word-final madd before a pause inflates r (correct Husary: up to 10.6)
+        if r > 7.0: return "doubt"
+    return "ok"
+
+
+# --- evidence read straight from the student's 50 fps output ------------------------------------------------------------
+# The tajweed-v2 student writes every madd count as its own spike and the qalqala / ghunna / mim-ikhfa sounds as their own
+# symbols.  On 23 certified-correct clips (328+ words): natural 2-count madds decode as exactly 2 symbols in 95.5% of cases,
+# every expected qalqala (n=32), ghunna run (n=19) and ikhfa-shafawi mim (n=8) has a peak posterior >= 0.547 (median 1.0), while the
+# deliberate errors score 0.004-0.013 and a lazim madd cut to 2 counts decodes as 2.  Counting beats timing between CTC spikes.
+PRESENCE_KINDS = {"ڇ": "qalqala", "۾": "iqlab_shafawi", "ں": "ghunna_ikhfa"}
+PRESENCE_ERROR = 0.03        # peak posterior of the expected sound below this -> the sound is missing (correct min 0.085 at one level; errors 0.004-0.013)
+PRESENCE_DOUBT = 0.45        # (lowest correct value seen: 0.547)
+# Vowels (fatha/damma/kasra) are read from the same 50 fps output: the student separates them almost perfectly.  On 23 correct clips
+# (5230 vowel-token instances, 5 chunk levels) a competing vowel with peak >= 0.8 while the expected one is <= 0.15 happened once
+# (0.03%); at word-final positions a competing vowel above 0.3 happened in 0.25% of cases.  The deliberate vowel errors the old
+# GOP margin missed (word-final fatha->damma / kasra->fatha ...) all score expected 0.00 vs competitor 1.00.
+VOWEL_SUB_C, VOWEL_SUB_E = 0.60, 0.08   # competing vowel dominates -> error (correct hadr "هُوَ" reached 0.13)
+VOWEL_SUB_CONFIRM = 0.15                # a decoded vowel substitution needs the expected vowel to be (almost) absent too
+VOWEL_DOUBT_C = 0.30                    # a competing vowel is clearly present (tilted / mixed vowel) -> doubt
+VOWEL_DEL_E, VOWEL_DEL_C = 0.05, 0.20   # no vowel at all -> doubt (not at the stop after the ayah's last word)
+MADD_ZERO_LOG: list = []
+MADD_ZERO_ERROR = True
+MADD_ZERO_MAX_RATE = 14.0   # real speech rate (sounds/s) above which a vanished alif is normal: owners' errors 5-12; the sheikh's mushaf-al-hadr 28-38 (alifs dissolve, 9-20 false errors per surah)
+MADD_ZERO_PEAK = 0.05   # peak posterior of the madd alif in its window: owner "ما"->"مَ" 0.000; a correct tartil "إلّا" 0.301 (never an error)
+MADD_PAUSE_GAP = 24          # 50 fps frames (0.48 s) of silence after the madd: a stop, where 4-6 counts are legal
+
+
+def _emissions50(lp50: np.ndarray):
+    path = lp50.argmax(1)
+    out, prev = [], 0
+    for t, c in enumerate(path):
+        c = int(c)
+        if c != prev and c != 0: out.append((t, c))
+        prev = c
+    return out
+
+
+def judge_madd_count(n: int, lo: int, hi: int, pausal: bool, alif: bool = True):
+    """Tier for a madd decoded as n symbols (one per count) whose legal range is [lo, hi]; pausal = the reciter stops after it."""
+    if lo >= 4:                           # lazim / muttasil: cut to 1-2 counts is wrong (correct clips never below 3)
+        if n <= 2: return "error"
+        if n == 3 and lo >= 6: return "doubt"
+        return "ok"
+    if n <= 1: return "doubt"             # shortened
+    if hi <= 2:                           # fixed 2 counts
+        if pausal: return "doubt" if n > 6 else "ok"
+        if n >= 4: return "error" if alif else "doubt"         # 2 counts stretched to 4+ (owner recording 1:2: decoded 4); a correct clip reached 4 once in ~200 madds (a-level)
+    return "ok"
+
+
+def _tajweed_events(lp, exp, spans, ivs, toks, cfg, lp50=None, rate=0.0):
+    syms = [VOCAB[i] for i in exp]
+    p = 0; runs_ = []
+    while p < len(syms):
+        q = p
+        while q + 1 < len(syms) and syms[q + 1] == syms[p]: q += 1
+        runs_.append((p, q)); p = q + 1
+    tempo = madd_ratio_scale(spans, syms, runs_, ivs)
+    shift = LEVELS[cfg.level]
+    em50 = _emissions50(lp50) if lp50 is not None else None
+    for (p, q) in runs_:
+        kind = _event_kind(syms, p, q)
+        rec = toks[p]
+        if kind == "madd" and lp50 is not None:
+            lo, hi = ivs.get(p, (q - p + 1, q - p + 1))
+            a_ = max(0, 2 * spans[p][0] - 6)
+            b_ = (2 * spans[q + 1][0] + 2) if q + 1 < len(syms) else len(lp50) - 1
+            mine = [t for t, c in em50 if a_ <= t <= b_ and c == exp[p]]
+            if not mine:
+                # no madd symbol at all in this madd's window: a madd that was cut to nothing (the owner's "ما" read as "مَ")
+                if lo <= 2 and hi <= 2 and q + 1 < len(syms) and syms[p] == "ا":   # silah waw/ya (ۥ ۦ) are legitimately dropped in hadr
+                    rec["event"] = {"kind": "madd", "ratio": 0.0, "legal": [lo, hi], "tooShort": True, "pausal": False}
+                    zpk = float(np.exp(lp50[a_:b_ + 1, exp[p]]).max())
+                    rec["event"]["peak"] = round(zpk, 3)
+                    MADD_ZERO_LOG.append((rec["sym"], round(zpk, 3)))
+                    if MADD_ZERO_ERROR and zpk < MADD_ZERO_PEAK and rate <= MADD_ZERO_MAX_RATE: _raise(rec, "error")
+                continue
+            later = [t for t, _ in em50 if t > mine[-1]]
+            gap = (later[0] - mine[-1]) if later else 999
+            pausal = q + 1 >= len(syms) or gap >= MADD_PAUSE_GAP
+            n = len(mine)
+            tier = judge_madd_count(n, lo, hi, pausal, syms[p] == "ا")
+            rec["madd_len"] = {"ratio": float(n), "legal": [lo, hi], "frames": b_ - a_}
+            rec["event"] = {"kind": "madd", "ratio": float(n), "legal": [lo, hi], "tooShort": n < lo, "pausal": pausal}
+            _raise(rec, tier)
+            continue
+        if kind == "madd":
+            if tempo is None or q + 1 >= len(syms): continue
+            d = spans[q + 1][0] - spans[p][0]
+            r = d / tempo * 2.0
+            lo, hi = ivs.get(p, (q - p + 1, q - p + 1))
+            tier = judge_madd_ratio(r, lo, hi, cfg.level)
+            rec["madd_len"] = {"ratio": round(r, 2), "legal": [lo, hi], "frames": d}
+            rec["event"] = {"kind": "madd", "ratio": round(r, 2), "legal": [lo, hi], "tooShort": r < (4.5 if lo >= 4 else 1.2)}
+            _raise(rec, tier)
+            continue
+        if kind in ("consonant", "nasal_plain") and q == p and (p + 1 >= len(syms) or (syms[p + 1] not in HARAKAT and syms[p + 1] not in MADD_SYMS)) \
+                and syms[p] in CID and p + 1 < len(syms):
+            # sukun: a letter with no vowel in the reference must not be pronounced with one
+            m, name = _event_margin(lp, syms, spans, p, q, _event_alts(syms, p, q, "sukun"))
+            hard, soft = EVENT_TAU["sukun"]
+            tier = "error" if m < hard + shift["hard_shift"] else ("doubt" if m < soft + shift["soft_shift"] else "ok")
+            rec["sukun"] = {"margin": round(m, 3), "alt": name}
+            _raise(rec, tier)
+        if lp50 is not None and syms[p] in PRESENCE_KINDS:
+            a_ = max(0, 2 * spans[p][0] - 6)
+            b_ = min(len(lp50) - 1, 2 * spans[q][1] + 6)
+            peak = float(np.exp(lp50[a_:b_ + 1, exp[p]]).max())
+            tier = "error" if peak < PRESENCE_ERROR else ("doubt" if peak < PRESENCE_DOUBT else "ok")
+            rec["presence"] = {"sym": syms[p], "peak": round(peak, 3)}
+            if tier != "ok" or syms[p] in ("ڇ", "۾"):
+                rec["event"] = {"kind": PRESENCE_KINDS[syms[p]], "margin": round(peak, 3), "alt": "absent", "presence": True}
+            _raise(rec, tier)
+            if syms[p] in ("ڇ", "۾"): continue         # presence replaces the margin test for these two sounds
+        if kind in EVENT_TAU:
+            alts = _event_alts(syms, p, q, kind)
+            m, name = _event_margin(lp, syms, spans, p, q, alts)
+            hard, soft = EVENT_TAU[kind]
+            tier = "ok"
+            if hard is not None and m < hard + shift["hard_shift"]: tier = "error"
+            elif m < soft + shift["soft_shift"]: tier = "doubt"
+            rec["event"] = {"kind": kind, "margin": round(m, 3), "alt": name}
+            _raise(rec, tier)
+
+
+def _vowel_presence(rec, lp50, exp, spans, p, wmap, n_words, align50, dec50):
+    """Vowel verdict from the 50 fps output, timing-free where it matters.
+    1) the greedy 50 fps decode is edit-aligned to the expected sequence: a vowel decoded as ANOTHER vowel is an error (1 in 5230 correct
+       vowels), a vowel replaced by a non-vowel symbol or missing inside a word is a doubt; a missing WORD-FINAL vowel is accepted (3.6% of
+       correct word-final vowels are dropped in hadr and at stops);
+    2) peaks of the expected / competing vowels around the token: a competing vowel that is clearly present (tilted or mixed vowel) is a doubt,
+       and one that dominates (>=0.6 vs expected <=0.08) is an error."""
+    ch = rec["sym"]
+    # the vowel(s) decoded right after the nearest aligned expected token before this vowel (before any consonant / madd letter)
+    dprev = -1
+    for j in range(p - 1, -1, -1):
+        if align50[j][1] is not None:
+            dprev = align50[j][1]
+            break
+    gv = []
+    k = dprev + 1
+    while k < len(dec50) and VOCAB[dec50[k]] in HARAKAT:
+        gv.append(VOCAB[dec50[k]])
+        k += 1
+    status = "match" if ch in gv else ("sub" if gv else "del")
+    dsym = next((h for h in gv if h != ch), None)
+    a_ = max(0, 2 * spans[p][0] - 4)
+    b_ = min(len(lp50) - 1, 2 * spans[p][1] + 4)
+    pk = {h: float(np.exp(lp50[a_:b_ + 1, CID[h]]).max()) for h in HARAKAT}
+    e = pk[ch]
+    comp = max((h for h in HARAKAT if h != ch), key=lambda h: pk[h])
+    c = pk[comp]
+    word_final = all(wmap[j] != wmap[p] or VOCAB[exp[j]] in "اۦۥـ" for j in range(p + 1, len(exp)))
+    tier, alt = "ok", "∅"
+    if status == "sub":
+        # decoded as another vowel; if the expected vowel is clearly present around the token the two signals disagree (semivowel
+        # confusions such as fatha+waw-sukun heard as damma+waw, alignment shifted by a madd-count mismatch) -> only a doubt
+        tier, alt = ("error" if e <= VOWEL_SUB_CONFIRM else "doubt"), dsym
+    elif status == "del" and not word_final:
+        tier = "doubt"
+    if c >= VOWEL_SUB_C and e <= VOWEL_SUB_E: tier, alt = "error", comp
+    elif c >= VOWEL_DOUBT_C and tier == "ok": tier, alt = "doubt", comp
+    rec["vowel_peaks"] = {k: round(v, 3) for k, v in pk.items()}
+    rec["gop"] = round(float(np.log(e + 1e-4) - np.log(c + 1e-4)), 4)
+    rec["alt"] = alt
+    rec["free"] = "sub" if alt != "∅" else ("del" if status == "del" else "match")
+    rec["tier"] = tier
+
+
+# Waqf: the last word of the ayah is read with a stop (sukun), so a harakah pronounced after its last letter is an error.
+# The reference carries no final vowel there, so before this check an extra damma/fatha/kasra was silently ignored.
+# Test = (a) greedy decode emitted a vowel after the last expected token, or (b) the model prefers "reference + vowel" over
+# "reference" (margin = NLL(ref) - NLL(ref+vowel) > 0). On 46 certified-correct clips (23 x 2 chunk levels) the margin never
+# exceeded -4.3 and (a) never fired; the owner recording 103:3 rec_b reaches -2.92. So: error only when margin > 0 (a >=2.9-nat gap
+# from the worst certified-correct case) and NO doubt tier (a weak trailing-vowel hint must not create "غير حاسم").
+# No real positive recording yet.
+WAQF_VOWEL_HARD = 0.0
+
+
+def _waqf_vowel(lp_v, exp, dec, ins, toks):
+    last = len(exp) - 1
+    if last < 0 or VOCAB[exp[last]] in HARAKAT:
+        return
+    heard = [VOCAB[dec[j]] for j in ins.get(last, []) if VOCAB[dec[j]] in HARAKAT]
+    base = ctc_nll(lp_v, exp)
+    margin, alt = max((base - ctc_nll(lp_v, exp + [CID[h]]), h) for h in HARAKAT)
+    if not (heard or margin > WAQF_VOWEL_HARD):
+        return
+    rec = toks[last]
+    if _RANK["error"] >= _RANK[rec["tier"]]:
+        rec["event"] = {"kind": "waqf_vowel", "margin": round(margin, 3), "alt": heard[0] if heard else alt}
+    _raise(rec, "error")
+
+
+# Repeated word: the reciter says a word twice. The greedy decode then holds a complete extra copy of that word that the alignment
+# has to treat as an insertion (insertions were never judged before). Test = an inserted run whose consonants (repeats collapsed)
+# equal the consonants of the word right before or right after the insertion point, at least 2 of them. Full-word equality is
+# very specific; measured false positives on the 23 correct clips: see test_repeat.py.
+REPEAT_MIN_CONS = 2
+
+
+def _collapse(seq):
+    out = []
+    for c in seq:
+        if not out or out[-1] != c: out.append(c)
+    return out
+
+
+def _skel(syms):
+    return _collapse([("ن" if c in "ںۜ" else c) for c in syms if token_class(c) in ("consonant", "ghunna")])
+
+
+def _repeated_words(exp, wmap, dec, ins, toks):
+    """Greedy-decode consonant skeleton contains a word's consonant skeleton twice in a row (W W, or W[:-1]+W when the boundary
+    consonants merge) while the reference has no such repeat. Alignment is useless here (it absorbs the copy as substitutions)."""
+    nw = (max(wmap) + 1) if wmap else 0
+    dsk = _skel([VOCAB[t] for t in dec])
+    refsk = _skel([VOCAB[t] for t in exp])
+    ref_words = [_skel([VOCAB[exp[j]] for j in range(len(exp)) if wmap[j] == w]) for w in range(nw)]
+    for w, W in enumerate(ref_words):
+        if len(W) < REPEAT_MIN_CONS: continue
+        if (w + 1 < nw and ref_words[w + 1] == W) or (w > 0 and ref_words[w - 1] == W): continue   # the text itself repeats the word
+        if len(W) == 2 and (W[0] in "من" or W[1] in "من"): continue   # "من"/"ما"-like 2-letter nasal words: decode noise at the early chunk level made false repeats
+        forms = [W + W, W + ["ء"] + W] + ([W[:-1] + W] if W[-1] == W[0] else [])
+        n = len(dsk)
+        def has(seq, f): return any(seq[k:k + len(f)] == f for k in range(len(seq) - len(f) + 1))
+        if any(has(refsk, f) for f in forms): continue   # the pattern arises from the text itself (e.g. "الله ... إله")
+        hit = any(has(dsk, f) for f in forms)
+        if hit:
+            first = next(j for j in range(len(exp)) if wmap[j] == w)
+            rec = toks[first]
+            rec["event"] = {"kind": "repeat", "alt": "".join(W)}
+            _raise(rec, "error")
+
+
+# Missing word (hadr mode): most of a word's letters are absent from the decode (the reciter skipped the word). Calibrated: gold word_deleted clip,
+# 0 false errors on 23 correct clips and on the four mushaf-al-hadr surahs (see test_fast_mode.py).
+MISSING_MIN_CONS = 2
+MISSING_MAX_RATE = 20.0   # real sounds/s above which dropped letters are normal (mushaf al-hadr 28-38: 7-17 false 'missing word' errors per surah)
+MISSING_FRACTION = 0.75
+
+
+def _missing_words(exp, wmap, toks):
+    nw = (max(wmap) + 1) if wmap else 0
+    for w in range(nw):
+        ts = [t for t in toks if t["w"] == w and t["class"] == "consonant" and t.get("gop") is not None]
+        if len(ts) < MISSING_MIN_CONS: continue
+        gone = [t for t in ts if t["free"] == "del"]
+        if len(gone) >= MISSING_MIN_CONS and len(gone) / len(ts) >= MISSING_FRACTION:
+            rec = gone[0]
+            rec["event"] = {"kind": "word_missing"}
+            _raise(rec, "error")
+
+
+# Wasl (the reciter goes on into the next ayah): the ayah-final word is read with its harakah, so none of the vowels is an error
+# EXCEPT a different one than the Quranic text has. Error only if a wrong vowel is preferred over BOTH "none" and the right one
+# (margin > 0). On the 90 ayah boundaries of two continuous correct recordings (sheikh r55, fast reciter r65) the margin never
+# exceeded -4.35, so threshold 0 leaves >4 nats of room. No real recording of the mistake yet.
+WASL_VOWEL_HARD = 0.0
+_FINAL_VOWEL = {"ً": "َ", "ٌ": "ُ", "ٍ": "ِ", "َ": "َ", "ُ": "ُ", "ِ": "ِ", "ٞ": "َ", "ٗ": "ُ", "ٖ": "ِ"}
+
+
+def final_vowel(uthmani: str):
+    """The harakah the LAST letter of an Uthmani word carries when the reader goes on (tanween -> its short vowel); None if it has none."""
+    cur, seat = None, False                       # seat: a fathatan was just written, its alif is only a seat (not a letter that is read)
+    for ch in uthmani:
+        if ch in _FINAL_VOWEL:
+            cur = _FINAL_VOWEL[ch]
+            seat = ch in "ًٞ"
+        elif ch == "ا" and seat:
+            seat = False
+        elif "ء" <= ch <= "ي" or ch in "ٱۥۦ":   # a new letter: marks seen so far belonged to the previous one
+            cur, seat = None, False
+        elif ch in "ْۡ۟":                              # sukun / silent-letter marks
+            cur, seat = None, False
+    return cur
+
+
+def _last_letter(uthmani: str) -> str:
+    last = ""
+    for ch in uthmani:
+        if "ء" <= ch <= "ي" or ch in "ٱ":
+            last = ch
+    return last
+
+
+def continue_form(words: list[dict]) -> list[dict]:
+    """Expected words when the reciter goes on into the next ayah. The reference gives the ayah-final word in its STOP form; the stop-form
+    sounds that do not exist in wasl are
+      * the tanween-fathatan alif ("عَلِيمًا": stop ...مَاا, wasl ...مَن): dropped with its madd interval (the nasal that follows depends
+        on the next ayah's first letter, so it is not required);
+      * the ta marbuta read as ha ("ٱلْآخِرَةُ": stop ...رَه, wasl ...رَت): ha -> ta.
+    Other stop/wasl differences at an ayah end (silah of a final ha, reduced madd) stay as they are: extra sounds are insertions and are not judged."""
+    last = words[-1]
+    u, wasl = last["uthmani"], last["wasl"]
+    if any(ch in u for ch in "ًٞ") and wasl.endswith("اا"):
+        w = dict(last)
+        w["wasl"] = wasl[:-2]
+        w["intervals"] = [iv for iv in (last.get("intervals") or []) if iv[0] < len(w["wasl"])]
+        return words[:-1] + [w]
+    if _last_letter(u) == "ة" and wasl.endswith("ه"):
+        w = dict(last)
+        w["wasl"] = wasl[:-1] + "ت"
+        return words[:-1] + [w]
+    return words
+
+
+def _wasl_vowel(lp_v, exp, uthmani, toks):
+    want = final_vowel(uthmani)
+    last = len(exp) - 1
+    if want is None or last < 0 or VOCAB[exp[last]] in HARAKAT:
+        return
+    base = ctc_nll(lp_v, exp)
+    right = ctc_nll(lp_v, exp + [CID[want]])
+    margin, alt = max((min(base, right) - ctc_nll(lp_v, exp + [CID[h]]), h) for h in HARAKAT if h != want)
+    if margin <= WASL_VOWEL_HARD:
+        return
+    rec = toks[last]
+    if _RANK["error"] >= _RANK[rec["tier"]]:
+        rec["event"] = {"kind": "wasl_vowel", "margin": round(margin, 3), "alt": alt, "want": want}
+    _raise(rec, "error")
+
+
+def speech_rate(exp, spans, tempo=1.0, fps=25.0):
+    """Real speaking rate in expected sounds per second of REAL speech (tempo = mel stretch factor, 1 = none). inf when degenerate."""
+    sec = (spans[-1][1] - spans[0][0]) / fps / max(tempo, 1e-6)
+    return len(exp) / sec if sec > 0 else math.inf
+
+
+def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, rate_sps: float | None = None, lp50: np.ndarray | None = None,
+                ayah_end: bool = True, continues: bool = False, tajweed: bool = True, decisive: bool = False, tempo: float = 1.0, fast: bool = False):
+    """Full-ayah (final-pass) judgement. Returns per-word dicts with tier and per-token evidence.
+    ayah_end  : the last word of `words` is the last word of the ayah (False for live prefixes of an unfinished ayah).
+    continues : the reciter went on into the next ayah (wasl): the last letter keeps its harakah, a stop is not expected.
+    decisive  : True = no doubt tier at word level (a doubt token counts as ok; only hard errors colour a word) - the app's no-limbo policy.
+    fast      : hadr mode. `logits` MUST be the 50 fps head (the 25 fps one cannot hold 28-38 sounds/s: CTC needs frames >= tokens). Only letters and
+                whole-word facts are judged: vowels/tajweed/waqf/wasl are not (they dissolve acoustically at that speed); repeat and missing words are.
+    tajweed   : False = letters and harakat only (no tajweed events, no waqf/wasl checks) - the user's checkbox."""
+    cfg = cfg or Cfg()
+    if ayah_end and continues and words:
+        words = continue_form(words)
+    T_ = cfg.cal["temperature"]
+    # per-class temperature: apply group temperature on the token's own logit row at scoring time; the shared
+    # matrix uses the vowel temperature for GOP of vowels and consonant temperature otherwise.
+    lp_v = log_softmax(logits, T_["vowel"])
+    lp_c = log_softmax(logits, T_["consonant"])
+    exp, wmap, ivs = build_expected(words)
+    dec, dspans = greedy_decode(lp_c)
+    spans = viterbi_spans(lp_c, exp)
+    if spans is None:
+        return {"error": "audio too short for the expected sequence", "words": []}
+    align, ins = edit_align(exp, dec)
+    toks = []
+    lp50n = log_softmax(lp50, 1.0) if lp50 is not None else None
+    dec50, align50 = [], None
+    if lp50n is not None:
+        dec50 = [c for _, c in _emissions50(lp50n)]
+        align50, _ = edit_align(exp, dec50)
+    for p, tid in enumerate(exp):
+        ch = VOCAB[tid]
+        cls = token_class(ch)
+        status, dj = align[p]
+        rec = {"p": p, "w": wmap[p], "sym": ch, "class": cls, "span": spans[p], "free": status,
+               "decoded": VOCAB[dec[dj]] if dj is not None else None, "tier": "ok"}
+        if cls in ("vowel", "consonant"):
+            lp = lp_v if cls == "vowel" else lp_c
+            gop, alt, lc, la = local_gop(lp, exp, p, spans[p], cfg)
+            if gop >= cfg.cal["no_gop_sentinel"]:
+                gop = cfg.cal["no_gop_sentinel"]
+            sibs = [CID[h] for h in HARAKAT] if cls == "vowel" else alternatives(ch)
+            rec.update({"gop": round(gop, 4), "alt": VOCAB[alt] if alt is not None else "∅", "L_canon": round(lc, 4),
+                        "L_alt": round(la, 4) if la is not None else None, "mass": {k: round(v, 3) for k, v in segment_mass(lp, spans[p], sibs).items()}})
+            key = "vowel_sub" if cls == "vowel" else "consonant_sub"
+            if cls == "vowel" and rec["alt"] == "∅":
+                key = "vowel_del"
+            hard, soft = cfg.tau(key)
+            disagree = status != "match"
+            geminate_tail = p > 0 and exp[p - 1] == exp[p]  # 2nd letter of a doubled run: judged as run length below
+            if geminate_tail:
+                rec["gop"] = None; rec["tier"] = "ok"
+            elif disagree and gop < hard:
+                rec["tier"] = "error"
+            elif gop < soft:
+                rec["tier"] = "doubt"
+            if cls == "vowel" and lp50 is not None and not geminate_tail:
+                _vowel_presence(rec, lp50n, exp, spans, p, wmap, len(words), align50, dec50)
+        toks.append(rec)
+    if fast:
+        for rec in toks:
+            if rec["class"] != "consonant": rec["tier"] = "ok"   # vowels / nasals / madd: not judged at hadr speed
+        tajweed = False
+    if lp50 is not None: lp50 = log_softmax(lp50, 1.0)
+    if tajweed:
+        _tajweed_events(lp_c, exp, spans, ivs, toks, cfg, lp50, speech_rate(exp, spans, tempo))
+        if ayah_end:
+            if continues:
+                _wasl_vowel(lp_v, exp, words[-1]["uthmani"], toks)
+            else:
+                _waqf_vowel(lp_v, exp, dec, ins, toks)
+    _repeated_words(exp, wmap, dec, ins, toks)
+    if fast and speech_rate(exp, spans, tempo, 50.0) <= MISSING_MAX_RATE: _missing_words(exp, wmap, toks)
+    order = {"ok": 0, "doubt": 1, "error": 2}
+    out = []
+    for i in range(len(words)):
+        ts = [t for t in toks if t["w"] == i]
+        worst = max((t["tier"] for t in ts), key=lambda x: order[x]) if ts else "ok"
+        if decisive and worst == "doubt": worst = "ok"
+        weakest = min((t for t in ts if t.get("gop") is not None), key=lambda t: t["gop"], default=None)
+        out.append({"word": i, "uthmani": words[i]["uthmani"], "tier": worst, "weakest": weakest, "tokens": ts})
+    return {"decoded": "".join(VOCAB[i] for i in dec), "expected": "".join(VOCAB[i] for i in exp),
+            "calibration_status": cfg.cal["calibration_status"], "level": cfg.level, "words": out}

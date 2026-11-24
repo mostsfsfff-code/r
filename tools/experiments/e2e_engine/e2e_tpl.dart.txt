@@ -1,0 +1,118 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'ROOT/lib/core/audio_engine/muaalem/muaalem_engine.dart';
+import 'ROOT/lib/core/audio_engine/scoring/scoring_engine.dart';
+import 'ROOT/lib/core/audio_engine/scoring/qps_reference.dart';
+
+Future<void> main(List<String> a) async {
+  final int SUR = int.parse(Platform.environment['SURAH'] ?? '55');
+  final int nAyat = int.parse(a[0]);
+  final double speed = double.parse(a[1]);
+  const P = '/home/claude/proj';
+  final Uint8List fb = File('$P/assets/frontend/whisper_mel_filters_201x80.f32').readAsBytesSync();
+  final Uint8List gz = File('$P/assets/qps_reference.bin').readAsBytesSync();
+  final qps = QpsReference.fromGzipBytes(gz);
+  final double sc = a.length > 3 ? double.parse(a[3]) : 1.0;
+  final List<dynamic> bounds = (json.decode(File(Platform.environment['BOUNDS'] ?? '/home/claude/bench/ayah_bounds50.json').readAsStringSync()) as List<dynamic>).map((e) => [(e[0] as num) * sc, (e[1] as num) * sc]).toList();
+  final Uint8List wav = File(a.length > 2 ? a[2] : '/home/claude/bench/r55_3x.wav').readAsBytesSync();
+  final Int16List pcm = Int16List.view(wav.buffer, wav.offsetInBytes + 44, (wav.length - 44) ~/ 2);
+  final Float32List audio = Float32List(pcm.length);
+  for (int i = 0; i < pcm.length; i++) audio[i] = pcm[i] / 32768.0;
+
+  final eng = MuaalemEngine();
+  await eng.start(modelPath: '$P/pubspec.yaml', melFilters: fb, qpsGzip: gz);
+  stdout.writeln('engine ready, verifier=${eng.hasVerifier}');
+
+  // --- controller emulation (mirrors recitation_session_controller.dart) ---
+  int ayahIdx = 1; // 1-based ayah of surah 55
+  int sid = 0, nWords = 0, lastReached = -1, nextStart = -1;
+  List<bool> shown = [];
+  final chunks = <Float32List>[], starts = <int>[];
+  int sessSamples = 0;
+  final tail = <Float32List>[]; int tailSamples = 0;
+  final delays = <double>[]; final stuck = <int>[]; int nonOk = 0, judgedWords = 0; double lagMs = 0; int lagN = 0;
+  final rolloverAt = <int, double>{};
+  double audioClock = 0;
+  int fedNow = 0;
+
+  void begin(List<Float32List> replay) {
+    nWords = qps.ayah(SUR, ayahIdx).words.length;
+    shown = List<bool>.filled(nWords, false); lastReached = -1; nextStart = -1;
+    sid = eng.beginSession(SUR, ayahIdx, SensitivityLevel.balanced);
+    chunks.clear(); starts.clear(); sessSamples = 0;
+    for (final c in replay) { chunks.add(c); starts.add(sessSamples); sessSamples += c.length; eng.feed(sid, c); }
+  }
+  void rollover(bool forced) {
+    final int old = sid;
+    final int from = nextStart < 0 ? -1 : math.max(0, nextStart - 5600);
+    final replay = <Float32List>[];
+    if (from >= 0) {
+      for (int i = 0; i < chunks.length; i++) {
+        final c = chunks[i]; final end = starts[i] + c.length;
+        if (end <= from) continue;
+        final skip = math.max(0, from - starts[i]);
+        replay.add(skip == 0 ? c : Float32List.sublistView(c, skip));
+      }
+    } else { replay.addAll(tail); }
+    if (forced && ayahIdx < bounds.length) {
+      stdout.writeln('  STUCK ayah $ayahIdx: shown=${shown.where((x) => x).length}/$nWords reached=$lastReached');
+      final int ts = math.max(0, ((bounds[ayahIdx][0] as num).toDouble() - 0.3) * 16000 ~/ 1);
+      replay.clear();
+      if (ts < fedNow) replay.add(Float32List.sublistView(audio, ts, fedNow));
+    }
+    final double endSec = (bounds[ayahIdx - 1][1] as num).toDouble();
+    delays.add(audioClock - endSec); if (forced) stuck.add(ayahIdx);
+    rolloverAt[ayahIdx] = audioClock;
+    ayahIdx++;
+    if (ayahIdx > nAyat) { eng.cancel(old); sid = 0; return; }
+    final int ns = eng.beginSession(SUR, ayahIdx, SensitivityLevel.balanced);
+    eng.cancel(old); sid = ns;
+    nWords = qps.ayah(SUR, ayahIdx).words.length; shown = List<bool>.filled(nWords, false); lastReached = -1; nextStart = -1;
+    chunks.clear(); starts.clear(); sessSamples = 0;
+    for (final c in replay) { chunks.add(c); starts.add(sessSamples); sessSamples += c.length; eng.feed(sid, c); }
+  }
+  final Set<int> counted = {};
+  String lastDec = '';
+  eng.verdicts.listen((v) {
+    if (v.sid != sid || sid == 0 || v.error != null || v.isFinal) return;
+    if (v.nextStartSample >= 0) nextStart = v.nextStartSample;
+    lastDec = v.decoded;
+    if (v.perf['lagMsMean'] != null && v.perf['role'] == 'live') { lagMs += (v.perf['lagMsMean'] as num).toDouble(); lagN++; }
+    if (v.words.length != nWords) return;
+    for (int i = 0; i < nWords; i++) {
+      final w = v.words[i];
+      if (w.reached && i > lastReached) lastReached = i;
+      if (w.tier != null && (w.verified || w.tier == Tier.ok)) {
+        if (!shown[i]) { shown[i] = true; judgedWords++; if (w.tier != Tier.ok) nonOk++; }
+      }
+    }
+    if (lastReached == nWords - 1 && shown.every((x) => x)) rollover(false);
+  });
+
+  final double startAt = math.max(0, (bounds[0][0] as num).toDouble() - 0.3);
+  final int startSample = (startAt * 16000).round();
+  audioClock = startAt;
+  begin(const []);
+  int fed = startSample; final sw = Stopwatch()..start();
+  while (ayahIdx <= nAyat && fed < audio.length) {
+    final double target = startAt + sw.elapsedMilliseconds / 1000.0 * speed;
+    while (fed < audio.length && fed / 16000 < target && ayahIdx <= nAyat) {
+      final int n = math.min(1600, audio.length - fed);
+      final c = Float32List.sublistView(audio, fed, fed + n); fed += n; fedNow = fed; audioClock = fed / 16000;
+      tail.add(c); tailSamples += n; while (tail.length > 1 && tailSamples - tail.first.length >= 6400) tailSamples -= tail.removeAt(0).length;
+      if (sid != 0) { chunks.add(c); starts.add(sessSamples); sessSamples += n; eng.feed(sid, c); }
+    }
+    // stuck guard: emulate the reader eventually pausing (old behaviour) 6 s after the ayah's last word
+    if (sid != 0 && ayahIdx <= nAyat && audioClock > (bounds[ayahIdx - 1][1] as num).toDouble() + 6.0) rollover(true);
+    await Future<void>.delayed(const Duration(milliseconds: 15));
+  }
+  delays.sort();
+  double mean = delays.isEmpty ? 0 : delays.reduce((x, y) => x + y) / delays.length;
+  print('RESULT ayat=$nAyat speed=${speed}x  rollovers=${delays.length} stuck(forced after 6s)=${stuck.length} ${stuck}');
+  print('  delay after last word ended (audio s): mean=${mean.toStringAsFixed(2)} median=${delays[delays.length ~/ 2].toStringAsFixed(2)} p90=${delays[(delays.length * 0.9).floor().clamp(0, delays.length - 1)].toStringAsFixed(2)} max=${delays.last.toStringAsFixed(2)}');
+  print('  words judged=$judgedWords  non-ok on a 100% correct recitation=$nonOk (${(nonOk * 100 / math.max(1, judgedWords)).toStringAsFixed(1)}%)  live lagMs(mean of means)=${lagN == 0 ? 0 : (lagMs / lagN).round()}');
+  exit(0);
+}

@@ -1,0 +1,398 @@
+[
+{
+"s": 18,
+"a": 55,
+"wasl": "قُبُلَ",
+"intervals": [],
+"final_vowel": "َ"
+},
+{
+"s": 4,
+"a": 162,
+"wasl": "عَظِۦۦمَ",
+"intervals": [],
+"final_vowel": "َ"
+},
+{
+"s": 19,
+"a": 20,
+"wasl": "بَغِييَ",
+"intervals": [],
+"final_vowel": "َ"
+},
+{
+"s": 48,
+"a": 7,
+"wasl": "حَكِۦۦمَ",
+"intervals": [],
+"final_vowel": "َ"
+},
+{
+"s": 4,
+"a": 57,
+"wasl": "ظَلِۦۦلَ",
+"intervals": [],
+"final_vowel": "َ"
+},
+{
+"s": 4,
+"a": 82,
+"wasl": "كَثِۦۦرَ",
+"intervals": [],
+"final_vowel": "َ"
+},
+{
+"s": 77,
+"a": 6,
+"wasl": "نُذرَ",
+"intervals": [],
+"final_vowel": "َ"
+},
+{
+"s": 25,
+"a": 45,
+"wasl": "دَلِۦۦلَ",
+"intervals": [],
+"final_vowel": "َ"
+},
+{
+"s": 4,
+"a": 104,
+"wasl": "حَكِۦۦمَ",
+"intervals": [],
+"final_vowel": "َ"
+},
+{
+"s": 18,
+"a": 98,
+"wasl": "حَققَ",
+"intervals": [],
+"final_vowel": "َ"
+},
+{
+"s": 33,
+"a": 18,
+"wasl": "قَلِۦۦلَ",
+"intervals": [],
+"final_vowel": "َ"
+},
+{
+"s": 4,
+"a": 67,
+"wasl": "عَظِۦۦمَ",
+"intervals": [],
+"final_vowel": "َ"
+},
+{
+"s": 104,
+"a": 4,
+"wasl": "لحُطَمَت",
+"intervals": [],
+"final_vowel": "ِ"
+},
+{
+"s": 80,
+"a": 14,
+"wasl": "ممممُطَههَرَت",
+"intervals": [],
+"final_vowel": "ِ"
+},
+{
+"s": 69,
+"a": 16,
+"wasl": "وَااهِيَت",
+"intervals": [],
+"final_vowel": "ُ"
+},
+{
+"s": 56,
+"a": 3,
+"wasl": "ررَاافِعَت",
+"intervals": [],
+"final_vowel": "ُ"
+},
+{
+"s": 56,
+"a": 34,
+"wasl": "ممممَرفُۥۥعَت",
+"intervals": [],
+"final_vowel": "ِ"
+},
+{
+"s": 79,
+"a": 8,
+"wasl": "وَااجِفَت",
+"intervals": [],
+"final_vowel": "ُ"
+},
+{
+"s": 79,
+"a": 6,
+"wasl": "ررَااجِفَت",
+"intervals": [],
+"final_vowel": "ُ"
+},
+{
+"s": 56,
+"a": 15,
+"wasl": "ممممَوضُۥۥنَت",
+"intervals": [],
+"final_vowel": "ِ"
+},
+{
+"s": 69,
+"a": 21,
+"wasl": "ررَااضِيَت",
+"intervals": [],
+"final_vowel": "ِ"
+},
+{
+"s": 80,
+"a": 40,
+"wasl": "غَبَرَت",
+"intervals": [],
+"final_vowel": "ُ"
+},
+{
+"s": 79,
+"a": 7,
+"wasl": "ررَاادِفَت",
+"intervals": [],
+"final_vowel": "ُ"
+},
+{
+"s": 56,
+"a": 9,
+"wasl": "لمَشءَمَت",
+"intervals": [],
+"final_vowel": "ِ"
+},
+{
+"s": 93,
+"a": 9,
+"wasl": "تَقڇهَر",
+"intervals": [],
+"final_vowel": null
+},
+{
+"s": 79,
+"a": 32,
+"wasl": "ءَرسَااهَاا",
+"intervals": [],
+"final_vowel": null
+},
+{
+"s": 20,
+"a": 59,
+"wasl": "ضُحَ",
+"intervals": [],
+"final_vowel": null
+},
+{
+"s": 20,
+"a": 135,
+"wasl": "هتَدَاا",
+"intervals": [],
+"final_vowel": null
+},
+{
+"s": 80,
+"a": 24,
+"wasl": "طَعَاامِه",
+"intervals": [],
+"final_vowel": null
+},
+{
+"s": 80,
+"a": 23,
+"wasl": "ءَمَرَه",
+"intervals": [],
+"final_vowel": null
+},
+{
+"s": 79,
+"a": 41,
+"wasl": "لمَءوَاا",
+"intervals": [],
+"final_vowel": null
+},
+{
+"s": 20,
+"a": 24,
+"wasl": "طَغَاا",
+"intervals": [],
+"final_vowel": null
+},
+{
+"s": 79,
+"a": 38,
+"wasl": "ددُنيَاا",
+"intervals": [],
+"final_vowel": null
+},
+{
+"s": 79,
+"a": 42,
+"wasl": "مُرسَااهَاا",
+"intervals": [],
+"final_vowel": null
+},
+{
+"s": 53,
+"a": 32,
+"wasl": "تتَقَاا",
+"intervals": [],
+"final_vowel": null
+},
+{
+"s": 20,
+"a": 18,
+"wasl": "ءُخرَاا",
+"intervals": [],
+"final_vowel": null
+},
+{
+"s": 109,
+"a": 3,
+"wasl": "ءَعبُدڇ",
+"intervals": [],
+"final_vowel": "ُ"
+},
+{
+"s": 12,
+"a": 53,
+"wasl": "ررَحِۦۦم",
+"intervals": [
+[
+5,
+2,
+6
+]
+],
+"final_vowel": "ُ"
+},
+{
+"s": 2,
+"a": 270,
+"wasl": "ءَںںںصَاار",
+"intervals": [
+[
+7,
+2,
+6
+]
+],
+"final_vowel": "ِ"
+},
+{
+"s": 40,
+"a": 29,
+"wasl": "ررَشَاادڇ",
+"intervals": [
+[
+5,
+2,
+6
+]
+],
+"final_vowel": "ِ"
+},
+{
+"s": 74,
+"a": 38,
+"wasl": "رَهِۦۦنَت",
+"intervals": [],
+"final_vowel": "ُ"
+},
+{
+"s": 7,
+"a": 183,
+"wasl": "مَتِۦۦن",
+"intervals": [
+[
+4,
+2,
+6
+]
+],
+"final_vowel": "ُ"
+},
+{
+"s": 16,
+"a": 115,
+"wasl": "ررَحِۦۦم",
+"intervals": [
+[
+5,
+2,
+6
+]
+],
+"final_vowel": "ُ"
+},
+{
+"s": 31,
+"a": 18,
+"wasl": "فَخُۥۥر",
+"intervals": [
+[
+4,
+2,
+6
+]
+],
+"final_vowel": "ِ"
+},
+{
+"s": 8,
+"a": 49,
+"wasl": "حَكِۦۦم",
+"intervals": [
+[
+4,
+2,
+6
+]
+],
+"final_vowel": "ُ"
+},
+{
+"s": 39,
+"a": 21,
+"wasl": "لءَلبَاابڇ",
+"intervals": [
+[
+6,
+2,
+6
+]
+],
+"final_vowel": "ِ"
+},
+{
+"s": 6,
+"a": 66,
+"wasl": "بِوَكِۦۦل",
+"intervals": [
+[
+6,
+2,
+6
+]
+],
+"final_vowel": "ِ"
+},
+{
+"s": 41,
+"a": 12,
+"wasl": "لعَلِۦۦم",
+"intervals": [
+[
+5,
+2,
+6
+]
+],
+"final_vowel": "ِ"
+}
+]

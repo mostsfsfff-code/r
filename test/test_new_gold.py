@@ -1,0 +1,94 @@
+"""Regression on the owner's 2nd batch: 20 correct clips (Husary/Shuraym) + 16 deliberate-error clips, run through the shipped pipeline
+(tajweed-v2 student, streaming Whisper front-end, chunk levels a=(4,1,0.8) and b=(1,4,0.6)). Data = fp16 25 fps logits only (no audio).
+Numbers pinned here are what the thresholds in scoring.py were calibrated on."""
+import os, sys, json, copy, unittest
+import numpy as np
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.join(ROOT, "tools/gold"), os.path.join(ROOT, "tools/scoring_ref")]
+NPZ = os.path.join(ROOT, "tools/gold/new_gold_logits.npz")
+META = os.path.join(ROOT, "tools/gold/new_gold_meta.json")
+
+
+def _words(ayah, s, a0, a1):
+    out = []
+    for a in range(a0, a1 + 1):
+        out += copy.deepcopy(ayah(s, a)["words"])
+    return out
+
+
+@unittest.skipUnless(os.path.exists(NPZ), "new gold logits missing")
+class NewGold(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import scoring as S
+        from gold import ayah
+        cls.S, cls.ayah = S, staticmethod(ayah)
+        cls.z = np.load(NPZ)
+        cls.meta = json.load(open(META, encoding="utf-8"))
+
+    def test_no_false_errors_on_correct_recordings(self):
+        bad = []
+        for tag in ("a", "b"):
+            for k, m in self.meta["correct"].items():
+                r = self.S.judge_ayah(self.z[f"{tag}_{k}"].astype(np.float64), _words(self.ayah, m["s"], m["a0"], m["a1"]), lp50=self.z[f"{tag}50_{k}"].astype(np.float64))
+                bad += [(tag, m["src"], w["word"]) for w in r["words"] if w["tier"] == "error"]
+        self.assertEqual(bad, [])
+
+    def test_doubts_on_correct_words_stay_rare(self):
+        for tag in ("a", "b"):
+            doubts = words = 0
+            for k, m in self.meta["correct"].items():
+                r = self.S.judge_ayah(self.z[f"{tag}_{k}"].astype(np.float64), _words(self.ayah, m["s"], m["a0"], m["a1"]), lp50=self.z[f"{tag}50_{k}"].astype(np.float64))
+                doubts += sum(w["tier"] == "doubt" for w in r["words"]); words += len(r["words"])
+            self.assertLessEqual(doubts / words, 0.10, tag)
+
+    def test_error_or_doubt_catches_most_deliberate_errors(self):
+        for tag in ("a", "b"):
+            hit = 0
+            for k, m in self.meta["wrong"].items():
+                ws = _words(self.ayah, m["s"], m["a"], m["a"])
+                if m["partial_words"]: ws = ws[:m["partial_words"]]
+                r = self.S.judge_ayah(self.z[f"{tag}_{k}"].astype(np.float64), ws, lp50=self.z[f"{tag}50_{k}"].astype(np.float64))
+                hit += any(w["tier"] != "ok" for w in r["words"] if w["word"] in m["targets"])
+            self.assertGreaterEqual(hit, 14, tag)
+
+    def test_specific_deliberate_errors_are_errors_at_both_levels(self):
+        """qalqala missing (#1, #2) and lazim madd cut to 2 counts (#16) are read from decoded symbols/counts: errors at every level."""
+        want = {"1": "qalqala", "2": "qalqala", "16": "madd_lazim_short"}
+        for tag in ("a", "b"):
+            for k, m in self.meta["wrong"].items():
+                if m["item"] not in want: continue
+                ws = _words(self.ayah, m["s"], m["a"], m["a"])
+                if m["partial_words"]: ws = ws[:m["partial_words"]]
+                r = self.S.judge_ayah(self.z[f"{tag}_{k}"].astype(np.float64), ws, lp50=self.z[f"{tag}50_{k}"].astype(np.float64))
+                self.assertTrue(any(w["tier"] == "error" for w in r["words"] if w["word"] in m["targets"]), (tag, m["item"]))
+
+    def test_vowel_swaps_are_errors_at_both_levels(self):
+        """Station 1 (tashkeel): every deliberately changed vowel (word-final and initial) is an ERROR, in the final pass and with the live
+        crop; the vowel verdict comes from the 50 fps decode, not from timing-sensitive GOP margins."""
+        n = 0
+        for tag in ("a", "b"):
+            for k, m in self.meta["wrong"].items():
+                if not m["item"].startswith("v"): continue
+                ws = _words(self.ayah, m["s"], m["a"], m["a"])
+                r = self.S.judge_ayah(self.z[f"{tag}_{k}"].astype(np.float64), ws, lp50=self.z[f"{tag}50_{k}"].astype(np.float64))
+                for i in m["targets"]:
+                    n += 1
+                    self.assertEqual(r["words"][i]["tier"], "error", (tag, m["item"], i))
+        self.assertEqual(n, 12)
+
+    def test_deliberate_errors_detected(self):
+        for tag in ("a", "b"):
+            hit, total = 0, 0
+            for k, m in self.meta["wrong"].items():
+                ws = _words(self.ayah, m["s"], m["a"], m["a"])
+                if m["partial_words"]: ws = ws[:m["partial_words"]]
+                r = self.S.judge_ayah(self.z[f"{tag}_{k}"].astype(np.float64), ws, lp50=self.z[f"{tag}50_{k}"].astype(np.float64))
+                total += 1
+                hit += any(w["tier"] == "error" for w in r["words"] if w["word"] in m["targets"])
+            self.assertEqual(total, 19)
+            self.assertGreaterEqual(hit, 10, tag)
+
+
+if __name__ == "__main__":
+    unittest.main()
