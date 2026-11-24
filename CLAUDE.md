@@ -140,3 +140,4 @@ Thresholds (EVENT_TAU, vowel/consonant tau) come from tools/gold (5 certified-co
 - القارئ: `PageView` يقلّب بين السور مثل صفحات المصحف (سحب)، أيقونة فهرس السور تفتح ورقة بحث، نص متصل مع علامات نهاية الآية، تكبير/تصغير الخط. ليس تقسيم ٦٠٤ صفحة (لا بيانات صفحات).
 - التلاوة: لون الكلمة نفسها (أخضر 2FE08A / أحمر FF4B4B / كهرماني للشك) بلا خلفية ولا خط تحتي.
 - فُحص بناء ملفات الواجهة بمحلّل Dart مع مصدر Flutter (بحزم riverpod/sqflite مُبدَّلة بمحاكيات)؛ لم يُبنَ APK ولم يُختبر على جهاز.
+- golden `counts` (test/fixtures/scoring_golden.json): wrong#15 (سورة 110:1، مدّ مقصور متعمَّد) صار `error` بدل `doubt` بعد قاعدة المد الصفري؛ أُعيد توليد tiers من Python الحالي، وDart يطابقه.
