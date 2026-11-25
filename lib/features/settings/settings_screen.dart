@@ -7,6 +7,7 @@ import '../../core/profile/reminder_service.dart';
 import '../../core/profile/user_profile.dart';
 import '../../core/tajweed/arabic_text.dart';
 import '../onboarding/profile_widgets.dart';
+import 'licenses_screen.dart';
 
 /// "حسابي": goals, daily minutes and reminders can be changed at any time.
 class SettingsScreen extends ConsumerWidget {
@@ -155,6 +156,16 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                 ],
                 const SizedBox(height: 24),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.verified_outlined, color: scheme.primary),
+                  title: const Text('المصادر والتراخيص'),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (BuildContext _) => const LicensesScreen()),
+                  ),
+                ),
+                const SizedBox(height: 16),
               ],
             )),
     );

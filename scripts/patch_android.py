@@ -8,6 +8,8 @@
 - Raises minSdk to at least 24 and compileSdk to at least 35 (never lowers them),
   in both build.gradle.kts and build.gradle.
 - Enables core library desugaring (required by flutter_local_notifications).
+- Replaces MainActivity with one that also plays the interface sounds (assets/sfx/*.wav) through SoundPool, which
+  neither needs a plugin nor takes audio focus away from the microphone.
 - Copies scripts/android_res/* (launcher icons, adaptive icon, notification icon)
   into android/app/src/main/res/.
 
@@ -202,6 +204,108 @@ def configure_release_signing(text: str, is_kts: bool):
         text = text.replace(old, new)
     return text
 
+MAIN_ACTIVITY_TEMPLATE = """package @PACKAGE@
+
+import android.media.AudioAttributes
+import android.media.SoundPool
+import io.flutter.FlutterInjector
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+
+/** Rafiq interface sounds: `rafiq/sfx` -> load(names) / play(name, volume). Failures never reach the user. */
+class MainActivity : FlutterActivity() {
+    private var pool: SoundPool? = null
+    private val ids = HashMap<String, Int>()
+    private val ready = HashSet<Int>()
+
+    private fun ensurePool(): SoundPool {
+        pool?.let { return it }
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val p = SoundPool.Builder().setMaxStreams(3).setAudioAttributes(attrs).build()
+        p.setOnLoadCompleteListener { _, sampleId, status -> if (status == 0) ready.add(sampleId) }
+        pool = p
+        return p
+    }
+
+    private fun load(name: String) {
+        if (ids.containsKey(name)) return
+        val key = FlutterInjector.instance().flutterLoader().getLookupKeyForAsset("assets/sfx/" + name + ".wav")
+        val cached = File(cacheDir, "sfx_" + name + ".wav")
+        if (!cached.exists()) {
+            assets.open(key).use { input -> cached.outputStream().use { out -> input.copyTo(out) } }
+        }
+        ids[name] = ensurePool().load(cached.absolutePath, 1)
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rafiq/sfx").setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "load" -> {
+                        val names = call.arguments as? List<*> ?: emptyList<Any>()
+                        names.forEach { load(it.toString()) }
+                        result.success(true)
+                    }
+                    "play" -> {
+                        val name = call.argument<String>("name") ?: ""
+                        val volume = (call.argument<Double>("volume") ?: 1.0).toFloat()
+                        val id = ids[name]
+                        if (id != null && ready.contains(id)) {
+                            pool?.play(id, volume, volume, 1, 0, 1f)
+                            result.success(true)
+                        } else {
+                            result.success(false)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.success(false)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        pool?.release()
+        pool = null
+        super.onDestroy()
+    }
+}
+"""
+
+
+def main_activity_source(package: str) -> str:
+    return MAIN_ACTIVITY_TEMPLATE.replace("@PACKAGE@", package)
+
+
+def patch_main_activity(root: pathlib.Path = pathlib.Path("android/app/src/main")) -> bool:
+    """Rewrites the generated MainActivity (.kt or .java) as the Kotlin one above, keeping its package. Idempotent."""
+    candidates = sorted(root.glob("kotlin/**/MainActivity.kt")) + sorted(root.glob("java/**/MainActivity.*"))
+    if not candidates:
+        print("::warning::MainActivity not found; interface sounds will stay silent")
+        return False
+    target = candidates[0]
+    text = target.read_text(encoding="utf-8")
+    if "rafiq/sfx" in text:
+        return False
+    match = re.search(r"^\s*package\s+([\w.]+)", text, re.M)
+    if match is None:
+        print("::warning::package line not found in {0}".format(target))
+        return False
+    if target.suffix == ".java":
+        target.unlink()
+        target = target.with_suffix(".kt")
+    target.write_text(main_activity_source(match.group(1)), encoding="utf-8")
+    print("MainActivity patched with the interface-sound channel: {0}".format(target))
+    return True
+
+
 def copy_resources() -> None:
     if not RES_SRC.exists():
         print("::warning::{0} not found; launcher icons were not installed".format(RES_SRC))
@@ -253,6 +357,7 @@ def main() -> int:
     if not found_gradle:
         print("::warning::No android/app/build.gradle(.kts) found; SDK levels were not touched")
 
+    patch_main_activity()
     copy_resources()
     return 0
 

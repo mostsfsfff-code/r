@@ -8,6 +8,8 @@ class MushafPalette {
   static const Color ink = Color(0xFF1B1912);
   static const Color correct = Color(0xFF0B9B50);
   static const Color wrong = Color(0xFFD42727);
+  /// Yellow shading behind a word whose tajweed rule failed (the letters were right).
+  static const Color tajweedShade = Color(0xFFF7D84A);
   static const Color doubt = Color(0xFFD9730D);
   static const Color current = Color(0xFF0A5C73);
   static const Color greenDeep = Color(0xFF05342A);

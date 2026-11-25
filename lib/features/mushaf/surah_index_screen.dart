@@ -9,6 +9,8 @@ import '../../core/tajweed/arabic_text.dart';
 import '../../core/theme/mushaf_palette.dart';
 import '../memorize_engine/widgets/accuracy_sheet.dart';
 import '../memorize_engine/widgets/mushaf_chrome.dart';
+import '../memorize_guide/memorize_setup_screen.dart';
+import '../mistakes/mistake_log_screen.dart';
 import 'surah_list.dart';
 import 'surah_screen.dart';
 
@@ -41,7 +43,7 @@ class SurahIndexScreen extends ConsumerWidget {
             surahName: 'المصحف الشريف',
             bannerPrefix: '',
             subtitle: 'مصحف المدينة • ٦٠٤ صفحة • ١١٤ سورة',
-            actions: <Widget>[MushafHeaderAction(icon: Icons.verified_outlined, tooltip: 'عن دقة التصحيح', onPressed: () => showAccuracySheet(context))],
+            actions: <Widget>[MushafHeaderAction(icon: Icons.school_rounded, tooltip: 'هيا نحفظ معاً', onPressed: () => openMemorizeSetup(context)), MushafHeaderAction(icon: Icons.fact_check_outlined, tooltip: 'سجل أخطائي', onPressed: () => openMistakeLog(context)), MushafHeaderAction(icon: Icons.verified_outlined, tooltip: 'عن دقة التصحيح', onPressed: () => showAccuracySheet(context))],
           ),
           Expanded(
             child: MushafPaper(

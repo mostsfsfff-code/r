@@ -1,3 +1,5 @@
+import 'mistake_kinds.dart';
+
 /// Code used in the database for mistakes that are not a tajweed rule
 /// (a wrong word or wrong vowel).
 const String kPronunciationCode = 'pronunciation';
@@ -106,7 +108,7 @@ String ruleDisplayName(String code) {
   if (code == kPronunciationCode) {
     return 'نطق الكلمة أو التشكيل';
   }
-  return TajweedRule.fromCode(code)?.arabicName ?? code;
+  return TajweedRule.fromCode(code)?.arabicName ?? mistakeLabel(code);
 }
 
 String ruleTip(String code) {

@@ -97,6 +97,9 @@ class WordChip extends StatelessWidget {
       case WordStatus.incorrect:
         color = paper ? MushafPalette.wrong : RafiqColors.wordErrorText;
         break;
+      case WordStatus.tajweed:
+        color = paper ? MushafPalette.ink : RafiqColors.textPrimary; // letters were right: ink colour, SHADED yellow instead (below)
+        break;
       case WordStatus.pending:
         if (isCurrent) {
           color = paper ? MushafPalette.current : RafiqColors.goldLight;
@@ -128,6 +131,12 @@ class WordChip extends StatelessWidget {
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOutCubic,
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: status == WordStatus.tajweed
+                ? BoxDecoration(
+                    color: paper ? MushafPalette.tajweedShade.withValues(alpha: 0.7) : RafiqColors.wordUncertainText.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(6),
+                  )
+                : null,
             child: AnimatedDefaultTextStyle(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,

@@ -24,6 +24,11 @@ final statsProvider = FutureProvider.autoDispose<StatsSnapshot>((ref) async {
   return db.getStats();
 });
 
+final mistakeEntriesProvider = FutureProvider.autoDispose<List<MistakeEntry>>((ref) async {
+  final RafiqDatabase db = await ref.watch(databaseProvider.future);
+  return db.getMistakeEntries();
+});
+
 final surahAyahsProvider = FutureProvider.autoDispose.family<List<Ayah>, int>((ref, int surahId) async {
   final RafiqDatabase db = await ref.watch(databaseProvider.future);
   return db.getAyahsWithWords(surahId);

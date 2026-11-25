@@ -90,6 +90,29 @@ class MistakeRecord {
   final DateTime createdAt;
 }
 
+/// One row of "سجل أخطائي": the same word, with the same failed rule, in the same ayah, counted over all attempts.
+class MistakeEntry {
+  const MistakeEntry({
+    required this.ayahId,
+    required this.surahId,
+    required this.ayahNumber,
+    required this.wordPosition,
+    required this.wordText,
+    required this.ruleType,
+    required this.count,
+    required this.lastAt,
+  });
+
+  final int ayahId;
+  final int surahId;
+  final int ayahNumber;
+  final int wordPosition;
+  final String wordText;
+  final String ruleType;
+  final int count;
+  final DateTime lastAt;
+}
+
 class StatsSnapshot {
   const StatsSnapshot({
     required this.masteredAyahs,

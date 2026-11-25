@@ -13,6 +13,8 @@ import '../../core/theme/mushaf_palette.dart';
 import '../memorize_engine/recitation_screen.dart';
 import '../memorize_engine/widgets/mushaf_chrome.dart';
 import 'surah_picker.dart';
+import '../memorize_guide/memorize_setup_screen.dart';
+import '../mistakes/mistakes_here.dart';
 
 const String _basmala = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ';
 
@@ -127,12 +129,22 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
                       _openSession(surah, EvaluationMode.recite, ayah.number - 1);
                     })),
                     const SizedBox(width: 10),
-                    Expanded(child: _GoldButton(label: 'حفظ من هنا', filled: false, onTap: () {
+                    Expanded(child: _GoldButton(label: 'هيا نحفظ معاً', filled: false, onTap: () {
                       Navigator.of(sheetContext).pop();
-                      _openSession(surah, EvaluationMode.memorize, ayah.number - 1);
+                      openMemorizeSetup(context, surahId: surah.id, fromAyah: ayah.number);
                     })),
                   ],
                 ),
+                const SizedBox(height: 10),
+                _GoldButton(label: 'أخطائي هنا', filled: false, onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  showMistakesHere(
+                    context,
+                    ref,
+                    ayahIds: <int>{ayah.id},
+                    title: 'الآية ${toArabicDigits(ayah.number)} من سورة ${surah.nameAr}',
+                  );
+                }),
               ],
             ),
           ),
@@ -199,8 +211,7 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
                   child: _GoldButton(
                     label: 'لنحفظ معاً',
                     filled: false,
-                    busy: _busy,
-                    onTap: () => _openSession(headSurah, EvaluationMode.memorize, pages.startAyah(_page) - 1),
+                    onTap: () => openMemorizeSetup(context, surahId: headSurah.id, fromAyah: pages.startAyah(_page)),
                   ),
                 ),
               ],

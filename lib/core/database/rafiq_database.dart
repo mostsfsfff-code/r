@@ -404,6 +404,35 @@ WHERE a.surah_id = ?
     });
   }
 
+  /// Every logged mistake, one row per (ayah, word, rule), in mushaf order (surah, ayah, word).
+  Future<List<MistakeEntry>> getMistakeEntries() async {
+    final Database db = _requireDb();
+    final List<Map<String, Object?>> rows = await db.rawQuery('''
+SELECT m.ayah_id AS ayah_id, a.surah_id AS surah_id, a.ayah_number AS ayah_number, m.word_position AS pos,
+       m.word_text AS word_text, m.rule_type AS rule_type, COUNT(*) AS c, MAX(m.created_at) AS last_at
+FROM tajweed_mistakes m
+JOIN ayahs a ON a.id = m.ayah_id
+GROUP BY m.ayah_id, m.word_position, m.rule_type
+ORDER BY a.surah_id, a.ayah_number, m.word_position
+''');
+    return rows.map((Map<String, Object?> r) {
+      return MistakeEntry(
+        ayahId: (r['ayah_id'] as num).toInt(),
+        surahId: (r['surah_id'] as num).toInt(),
+        ayahNumber: (r['ayah_number'] as num).toInt(),
+        wordPosition: (r['pos'] as num).toInt(),
+        wordText: r['word_text'] as String,
+        ruleType: r['rule_type'] as String,
+        count: (r['c'] as num).toInt(),
+        lastAt: DateTime.fromMillisecondsSinceEpoch((r['last_at'] as num).toInt()),
+      );
+    }).toList();
+  }
+
+  Future<void> clearMistakes() async {
+    await _requireDb().delete('tajweed_mistakes');
+  }
+
   // ----------------------------------------------------------------- stats
 
   Future<StatsSnapshot> getStats() async {

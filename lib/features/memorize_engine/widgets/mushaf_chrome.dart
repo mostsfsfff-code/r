@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 
 import '../../../core/theme/animated_widgets.dart';
 import '../../../core/theme/mushaf_palette.dart';
-import '../../../core/tajweed/arabic_text.dart';
 import '../recitation_session_controller.dart';
 import 'recitation_widgets.dart';
 
@@ -314,6 +313,14 @@ void showRecitationSettings(BuildContext context, RecitationSessionController co
                     onChanged: controller.setHadrEnabled,
                     title: const Text('حدر', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),
                     subtitle: Text(controller.hadrEnabled ? 'مفعّل: تُرصد الحروف والكلمات فقط (حذف وتكرار وإبدال)' : 'للقراءة السريعة جدًا. متوقف: الوضع العادي', style: const TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: MushafPalette.greenMid,
+                    value: controller.sfxEnabled,
+                    onChanged: controller.setSfxEnabled,
+                    title: const Text('أصوات التطبيق', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),
+                    subtitle: Text(controller.sfxEnabled ? 'مفعّلة: صوت للميكروفون وصوت عند الخطأ (أخطاء التجويد صامتة)' : 'متوقفة: لا أصوات', style: const TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
                   ),
                 ],
               ),

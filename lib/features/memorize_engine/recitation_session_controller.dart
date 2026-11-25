@@ -6,14 +6,19 @@ import 'package:flutter/foundation.dart';
 import '../../core/audio_engine/audio_capture_service.dart';
 import '../../core/audio_engine/evaluation_mode.dart';
 import '../../core/audio_engine/muaalem/muaalem_engine.dart';
+import '../../core/audio_engine/sfx_service.dart';
 import '../../core/audio_engine/scoring/scoring_engine.dart';
 import '../../core/database/models.dart';
 import '../../core/database/rafiq_database.dart';
 import '../../core/profile/hadr_setting.dart';
+import '../../core/profile/sfx_setting.dart';
 import '../../core/profile/tajweed_setting.dart';
+import '../../core/tajweed/mistake_kinds.dart';
 import 'word_issue.dart';
 
-enum WordStatus { pending, correct, warning, uncertain, incorrect }
+/// [tajweed]: the letters were right but a tajweed rule was not (madd, ghunna, ikhfa, qalqala…): shaded yellow, no sound.
+/// [incorrect]: a wrong or missing letter/vowel/word: red, with the error sound.
+enum WordStatus { pending, correct, warning, uncertain, incorrect, tajweed }
 
 /// Everything the UI shows for ONE ayah (the whole surah is displayed at once, so every ayah keeps its own state).
 class AyahProgress {
@@ -67,6 +72,12 @@ class RecitationSessionController extends ChangeNotifier {
       engine.hadrEnabled = v;
       notifyListeners();
     });
+    SfxSetting.load().then((bool v) {
+      SfxService.enabled = v;
+      _sfx = v;
+      notifyListeners();
+    });
+    SfxService.preload();
     TajweedSetting.load().then((bool v) {
       _tajweed = v;
       engine.tajweedEnabled = v;
@@ -84,6 +95,19 @@ class RecitationSessionController extends ChangeNotifier {
     _hadr = v;
     engine.hadrEnabled = v;
     HadrSetting.save(v);
+    notifyListeners();
+  }
+
+  /// The user's switch "أصوات التطبيق": microphone and error sounds. On by default.
+  bool _sfx = true;
+  bool get sfxEnabled => _sfx;
+  void setSfxEnabled(bool v) {
+    if (v == _sfx) {
+      return;
+    }
+    _sfx = v;
+    SfxService.enabled = v;
+    SfxSetting.save(v);
     notifyListeners();
   }
 
@@ -125,7 +149,7 @@ class RecitationSessionController extends ChangeNotifier {
 
   /// Any word anywhere in the surah that is coloured amber/red (drives the "tap a coloured word" hint).
   bool get hasIssuesAnywhere => _prog.values.any((AyahProgress p) => p.statuses.any((WordStatus st) =>
-      st == WordStatus.warning || st == WordStatus.incorrect || st == WordStatus.uncertain));
+      st == WordStatus.warning || st == WordStatus.incorrect || st == WordStatus.uncertain || st == WordStatus.tajweed));
   List<WordStatus> get statuses => _cur.statuses;
   List<int> get shakeTokens => _cur.shakeTokens;
   Map<int, List<WordIssue>> get wordIssues => _cur.issues;
@@ -156,6 +180,19 @@ class RecitationSessionController extends ChangeNotifier {
   bool listening = false;
   bool busy = false;
   bool surahComplete = false;
+
+  /// Index of the ayah where the reader chose to end (long-press on its number); null = read on to the end of the surah.
+  int? endAyahIndex;
+
+  /// The chosen passage was read to its last ayah (and it is not the end of the surah).
+  bool rangeComplete = false;
+
+  /// Guided memorization: false while the text is on screen and only being read (nothing is added to the mastery scores).
+  bool recordResults = true;
+
+  /// First ayah of the current guided pass (-1 = not in a guided pass).
+  int _passFrom = -1;
+  int get lastAyahIndex => endAyahIndex ?? ayahs.length - 1;
   bool showFirstLetter = false;
   String? errorMessage;
 
@@ -223,6 +260,10 @@ class RecitationSessionController extends ChangeNotifier {
         _prepareAyah(ayahIndex);
       }
       _finishing = false;
+      // The microphone sound goes out BEFORE recording starts and is waited for, so it is never heard by the model.
+      if (await SfxService.play(Sfx.micOn)) {
+        await Future<void>.delayed(const Duration(milliseconds: 230));
+      }
       _sid = engine.beginSession(surah.id, currentAyah.number, level);
       levels.clear();
       _tail.clear();
@@ -286,6 +327,7 @@ class RecitationSessionController extends ChangeNotifier {
       await capture.stop();
     } catch (_) {}
     listening = false;
+    unawaited(SfxService.play(Sfx.micOff));
     if (_sid != 0) {
       final int sid = _sid;
       engine.finish(sid);
@@ -374,12 +416,13 @@ class RecitationSessionController extends ChangeNotifier {
       }
     }
     if (!v.isFinal && listening && !_finishing && _everyWordDecided()) {
-      if (ayahIndex < ayahs.length - 1) {
+      if (ayahIndex < lastAyahIndex) {
         _rollOver();
       } else {
         unawaited(stopListening());
       }
     }
+    _flushSounds();
     if (v.isFinal) {
       liveHint = null;
       _finishGuard?.cancel();
@@ -399,10 +442,11 @@ class RecitationSessionController extends ChangeNotifier {
     final WordStatus next = switch (w.tier!) {
       Tier.ok => WordStatus.correct,
       Tier.doubt => WordStatus.uncertain,
-      Tier.error => WordStatus.incorrect,
+      Tier.error => _onlyTajweed(w.notes) ? WordStatus.tajweed : WordStatus.incorrect,
     };
     if (next == WordStatus.incorrect && statuses[i] != WordStatus.incorrect) {
       shakeTokens[i]++;
+      _errorSoundPending = true; // tajweed words never set this: they are shaded in silence
     }
     statuses[i] = next;
     _cur.notes[i] = w.notes;
@@ -411,6 +455,31 @@ class RecitationSessionController extends ChangeNotifier {
     } else {
       wordIssues[i] = _issuesFor(w);
     }
+  }
+
+  /// One error sound per batch of verdicts, however many words turned red in it (never two within 400 ms).
+  bool _errorSoundPending = false;
+  int _lastErrorSoundMs = 0;
+
+  void _flushSounds() {
+    if (!_errorSoundPending) {
+      return;
+    }
+    _errorSoundPending = false;
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastErrorSoundMs < 400) {
+      return;
+    }
+    _lastErrorSoundMs = now;
+    unawaited(SfxService.play(Sfx.error));
+  }
+
+  static String? _kindOf(EvidenceNote n) => n.eventKind ?? n.cls;
+
+  /// A certain error whose every certain finding is a tajweed rule: the reading itself was right.
+  static bool _onlyTajweed(List<EvidenceNote> notes) {
+    final Iterable<EvidenceNote> sure = notes.where((EvidenceNote n) => n.tier == Tier.error);
+    return sure.isNotEmpty && sure.every((EvidenceNote n) => isTajweedKind(_kindOf(n)));
   }
 
   static String _mark(String sym) => 'ـ$sym';
@@ -553,6 +622,7 @@ class RecitationSessionController extends ChangeNotifier {
       }
       _cur.quickOk[i] = null;
     }
+    _flushSounds();
     _completeAyah(ayahIndex);
     ayahIndex++;
     _prepareAyah(ayahIndex);
@@ -576,29 +646,50 @@ class RecitationSessionController extends ChangeNotifier {
     _nextStart = -1;
   }
 
+  /// Writes the red and yellow words of ayah [ai] into the mistake log (one row per word, with the rule that failed).
+  void _logMistakes(int ai) {
+    final AyahProgress p = progressFor(ai);
+    final Ayah ayah = ayahs[ai];
+    for (int i = 0; i < p.statuses.length; i++) {
+      final WordStatus st = p.statuses[i];
+      if (st != WordStatus.incorrect && st != WordStatus.tajweed) {
+        continue;
+      }
+      final bool tajweed = st == WordStatus.tajweed;
+      EvidenceNote? pick;
+      for (final EvidenceNote n in p.notes[i]) {
+        if (n.tier == Tier.error && isTajweedKind(_kindOf(n)) == tajweed) {
+          pick = n;
+          break;
+        }
+      }
+      unawaited(database
+          .logMistake(
+            ayahId: ayah.id,
+            wordPosition: i,
+            wordText: ayah.words[i].text,
+            ruleType: pick == null ? 'word' : (_kindOf(pick) ?? 'word'),
+            message: tajweed ? 'خطأ تجويد' : 'خطأ في النطق',
+          )
+          .catchError((Object _) {}));
+    }
+  }
+
   /// Marks ayah [ai] finished: records the result and logs the mistakes.
   void _completeAyah(int ai) {
     final AyahProgress p = progressFor(ai);
     final Ayah ayah = ayahs[ai];
     int ok = 0;
-    for (int i = 0; i < p.statuses.length; i++) {
-      if (p.statuses[i] == WordStatus.correct) {
+    for (final WordStatus st in p.statuses) {
+      if (st == WordStatus.correct) {
         ok++;
       }
-      if (p.statuses[i] == WordStatus.incorrect) {
-        final EvidenceNote? n = p.notes[i].isEmpty ? null : p.notes[i].first;
-        unawaited(database
-            .logMistake(
-              ayahId: ayah.id,
-              wordPosition: i,
-              wordText: ayah.words[i].text,
-              ruleType: n?.eventKind ?? n?.cls ?? 'word',
-              message: 'خطأ في النطق',
-            )
-            .catchError((Object _) {}));
-      }
     }
+    _logMistakes(ai);
     p.complete = true;
+    if (!recordResults) {
+      return;
+    }
     unawaited(database
         .recordAyahResult(
           ayahId: ayah.id,
@@ -612,14 +703,21 @@ class RecitationSessionController extends ChangeNotifier {
 
   void _onFinal(EngineVerdict v) {
     if (statuses.any((WordStatus s) => s == WordStatus.pending)) {
-      // Some words were never heard: nothing is recorded and nothing is shown as correct for them.
-      errorMessage = 'لم تُسمع كل كلمات الآية. أعد القراءة من البداية أو أكمل الباقي.';
+      // The reader stopped inside this ayah (or words were never heard): the words that WERE judged still reach the mistake
+      // log, but the ayah is not recorded as read and nothing is shown as correct for the rest.
+      _logMistakes(ayahIndex);
+      final int heard = statuses.where((WordStatus s) => s != WordStatus.pending).length;
+      errorMessage = heard == 0
+          ? 'لم تُسمع كلمات الآية. اقرأ بصوت أوضح أو قرّب الهاتف.'
+          : 'قُيّمت الكلمات التي قرأتها فقط. أعد الآية كاملة لتُحتسب.';
       return;
     }
     final bool allOk = statuses.every((WordStatus s) => s == WordStatus.correct);
     _completeAyah(ayahIndex);
     if (ayahIndex >= ayahs.length - 1) {
       surahComplete = true;
+    } else if (ayahIndex >= lastAyahIndex) {
+      rangeComplete = true;
     } else if (allOk) {
       _advanceTimer = Timer(const Duration(milliseconds: 600), () {
         if (!_disposed && ayahComplete && !listening) {
@@ -655,6 +753,7 @@ class RecitationSessionController extends ChangeNotifier {
     await _stopIfListening();
     errorMessage = null;
     surahComplete = false;
+    rangeComplete = false;
     if (fresh) {
       _prepareAyah(index);
     } else {
@@ -677,7 +776,85 @@ class RecitationSessionController extends ChangeNotifier {
   }
 
   /// Tapping an ayah in the mushaf view: the next recitation starts from it.
-  Future<void> jumpToAyah(int index) => _goTo(index);
+  Future<void> jumpToAyah(int index) async {
+    if (endAyahIndex != null && index > endAyahIndex!) {
+      endAyahIndex = null; // starting after the old end: that end no longer means anything
+    }
+    await _goTo(index);
+  }
+
+  /// Guided memorization: a fresh pass over ayahs [from]..[to] (indexes), stopping by itself after [to].
+  /// [record] = false for readings with the text visible (they log mistakes but do not move the mastery scores).
+  Future<void> beginPass({required int from, required int to, required bool record}) async {
+    await _stopIfListening();
+    final int a = from.clamp(0, ayahs.length - 1);
+    final int b = to.clamp(a, ayahs.length - 1);
+    for (int i = a; i <= b; i++) {
+      _prog[i] = AyahProgress(ayahs[i].words.length);
+    }
+    recordResults = record;
+    _passFrom = a;
+    endAyahIndex = b;
+    ayahIndex = a;
+    surahComplete = false;
+    rangeComplete = false;
+    errorMessage = null;
+    liveHint = null;
+    _quietSinceMs = -1;
+    _notify();
+  }
+
+  /// Without the audio model the reader judges himself: marks ayahs [from]..[to] as read, all right or not, and ends the pass.
+  void markPassByHand({required int from, required int to, required bool clean}) {
+    for (int i = from; i <= to; i++) {
+      final AyahProgress p = progressFor(i);
+      for (int w = 0; w < p.statuses.length; w++) {
+        p.statuses[w] = clean ? WordStatus.correct : WordStatus.incorrect;
+      }
+      p.complete = true;
+    }
+    ayahIndex = to;
+    surahComplete = to >= ayahs.length - 1;
+    rangeComplete = !surahComplete;
+    _notify();
+  }
+
+  /// The guided pass was read to its last ayah and judged.
+  bool get passDone => _passFrom >= 0 && (surahComplete || rangeComplete) && ayahIndex == lastAyahIndex && ayahComplete;
+
+  /// Every word of the guided pass was heard and none was a certain letter/vowel/word error (yellow tajweed words and
+  /// doubtful ones do not fail a recall; they are in the mistake log).
+  bool get passClean {
+    if (_passFrom < 0) {
+      return false;
+    }
+    for (int i = _passFrom; i <= lastAyahIndex; i++) {
+      for (final WordStatus st in progressFor(i).statuses) {
+        if (st == WordStatus.pending || st == WordStatus.incorrect) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /// Long-press on an ayah number: read up to and including this ayah, then stop by itself. Pressing the same ayah again
+  /// clears it. Returns a short message for the reader (null = nothing to say).
+  String? toggleEndAyah(int index) {
+    if (endAyahIndex == index) {
+      endAyahIndex = null;
+      rangeComplete = false;
+      _notify();
+      return 'أُلغي حدّ النهاية: ستستمر القراءة حتى آخر السورة';
+    }
+    if (index < ayahIndex) {
+      return 'اختر آية النهاية بعد الآية التي تبدأ منها';
+    }
+    endAyahIndex = index;
+    rangeComplete = false;
+    _notify();
+    return 'ستنتهي القراءة عند الآية ${ayahs[index].number}';
+  }
 
   Future<void> restartAyah() => _goTo(ayahIndex, fresh: true);
 

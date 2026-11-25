@@ -10,7 +10,7 @@
 
 ## الخطوط (SIL Open Font License 1.1)
 
-- **Tajawal** (Boutros Fonts) و**Amiri Quran** (The Amiri Project Authors) مضمَّنان في `assets/fonts/` مع نصّ الرخصة بجوار كل خط. يجوز التضمين والتوزيع مع التطبيق بشرط بقاء الرخصة، ولا يجوز بيع الخط وحده.
+- **Tajawal** (Boutros International) و**Amiri 1.003 / Amiri Quran 1.003** (The Amiri Project Authors) مضمَّنة في `assets/fonts/`، ونصوص الرخص كاملة في `assets/licenses/` وتُعرض في «المصادر والتراخيص» من الإعدادات. يجوز التضمين والتوزيع مع التطبيق بشرط بقاء الرخصة، ولا يجوز بيع الخط وحده.
 
 # الإسناد العام
 
@@ -30,3 +30,11 @@
 
 - الآيات والأحاديث والحكم في `lib/core/profile/reminder_messages.dart` تُدقَّق قبل الإصدار العام.
 - مكتبة الإشعارات flutter_local_notifications (BSD-3) ومكتبة timezone (BSD-3).
+
+## نص المصحف (Tanzil)
+
+- الإشعار الكامل كما وصل من المالك في `assets/licenses/Tanzil-NOTICE.txt` (CC BY 3.0)، ويُعرض بلا تعديل في صفحة «المصادر والتراخيص» فقط، لا في صفحات المصحف.
+
+## الأصوات
+
+- ملفات `assets/sfx/*.wav` مولَّدة بالكامل بسكربت `tools/gen_sfx.py` (توليف جيبي)، فلا ترخيص خارجي عليها.

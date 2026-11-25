@@ -9,10 +9,7 @@ import '../../core/data/mushaf_pages.dart';
 import '../../core/database/models.dart';
 import '../../core/database/rafiq_database.dart';
 import '../../core/tajweed/arabic_text.dart';
-import '../../core/theme/animated_widgets.dart';
 import '../../core/theme/app_motion.dart';
-import '../../core/theme/gold_divider.dart';
-import '../../core/theme/rafiq_background.dart';
 import '../../core/theme/rafiq_colors.dart';
 import '../../core/theme/rafiq_typography.dart';
 import 'recitation_session_controller.dart';
@@ -21,6 +18,8 @@ import 'widgets/accuracy_sheet.dart';
 import '../../core/theme/mushaf_palette.dart';
 import 'widgets/mushaf_chrome.dart';
 import 'widgets/recitation_widgets.dart';
+import '../mistakes/mistake_log_screen.dart';
+import '../mistakes/mistakes_here.dart';
 
 /// Shared screen for the two modes:
 ///  - [EvaluationMode.recite]: live recitation and correction;
@@ -115,6 +114,17 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
                     ),
                   MushafHeaderAction(icon: Icons.tune_rounded, tooltip: 'إعدادات التلاوة', onPressed: () => showRecitationSettings(context, c)),
                   MushafHeaderAction(icon: Icons.replay_rounded, tooltip: 'إعادة الآية', onPressed: c.restartAyah),
+                  MushafHeaderAction(
+                    icon: Icons.history_rounded,
+                    tooltip: 'أخطائي هنا',
+                    onPressed: () => showMistakesHere(
+                      context,
+                      ref,
+                      ayahIds: <int>{c.currentAyah.id},
+                      title: 'الآية ${toArabicDigits(c.currentAyah.number)} من سورة ${widget.surah.nameAr}',
+                    ),
+                  ),
+                  MushafHeaderAction(icon: Icons.fact_check_outlined, tooltip: 'سجل أخطائي', onPressed: () => openMistakeLog(context)),
                   MushafHeaderAction(icon: Icons.verified_outlined, tooltip: 'عن دقة التصحيح', onPressed: () => showAccuracySheet(context)),
                 ],
               ),
@@ -133,7 +143,9 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
                           if (index == groups + 1) {
                             return c.surahComplete
                                 ? const Padding(padding: EdgeInsets.only(top: 12), child: _CompletionNote(text: 'أتممت السورة، بارك الله فيك'))
-                                : const SizedBox(height: 8);
+                                : c.rangeComplete
+                                    ? const Padding(padding: EdgeInsets.only(top: 12), child: _CompletionNote(text: 'أتممت المقطع الذي اخترته'))
+                                    : const SizedBox(height: 8);
                           }
                           return _group(context, c, index - 1, memorize);
                         },
@@ -147,11 +159,11 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
                           children: <Widget>[
                             if (!c.engineAvailable) const _NoModelBanner(),
                             if (c.errorMessage != null || c.liveHint != null) _StatusBanner(icon: Icons.info_outline_rounded, message: c.errorMessage ?? c.liveHint!)
-                            else if (hasIssues) const _StatusBanner(icon: Icons.touch_app_rounded, message: 'اضغط على أي كلمة ملوّنة لمعرفة السبب')
+                            else if (hasIssues) const _StatusBanner(icon: Icons.touch_app_rounded, message: 'اضغط على أي كلمة ملوّنة أو مظلّلة لمعرفة السبب')
                             else if (untouched)
                               _StatusBanner(
                                 icon: Icons.mic_none_rounded,
-                                message: memorize ? 'الكلمات مخفية: اقرأها من حفظك لتنكشف. المس رقم أي آية لتبدأ منها.' : 'اقرأ بصوتك وستتلوّن الكلمات. المس رقم أي آية لتبدأ منها.',
+                                message: memorize ? 'الكلمات مخفية: اقرأها من حفظك لتنكشف. المس رقم آية لتبدأ منها، واضغط عليه مطوّلًا لتنتهي عندها.' : 'اقرأ بصوتك وستتلوّن الكلمات. المس رقم آية لتبدأ منها، واضغط عليه مطوّلًا لتنتهي عندها.',
                               ),
                           ],
                         ),
@@ -228,7 +240,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
       for (int i = 0; i < words.length; i++) {
         final WordStatus st = p.statuses[i];
         final bool isCur = isCurrentAyah && i == p.currentWord && !p.complete;
-        final bool flagged = st == WordStatus.warning || st == WordStatus.incorrect || st == WordStatus.uncertain;
+        final bool flagged = st == WordStatus.warning || st == WordStatus.incorrect || st == WordStatus.uncertain || st == WordStatus.tajweed;
         spans.add(WidgetSpan(
           alignment: PlaceholderAlignment.middle,
           child: WordChip(
@@ -250,7 +262,16 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
           number: c.ayahs[ai].number,
           current: isCurrentAyah,
           done: p.complete,
+          isEnd: c.endAyahIndex == ai,
           onTap: () => c.jumpToAyah(ai),
+          onLongPress: () {
+            final String? note = c.toggleEndAyah(ai);
+            if (note != null) {
+              ScaffoldMessenger.of(context)
+                ..clearSnackBars()
+                ..showSnackBar(SnackBar(content: Text(note)));
+            }
+          },
         ),
       ));
     }
@@ -269,8 +290,9 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
     final WordStatus status = prog.statuses[i];
     final bool isError = status == WordStatus.incorrect;
     final bool isUncertain = status == WordStatus.uncertain;
+    final bool isTajweed = status == WordStatus.tajweed;
     final Color accent = isError ? RafiqColors.wordErrorText : RafiqColors.wordUncertainText;
-    final String label = isError ? 'خطأ' : (isUncertain ? 'غير حاسم' : 'تنبيه');
+    final String label = isError ? 'خطأ' : (isTajweed ? 'خطأ في التجويد' : (isUncertain ? 'غير حاسم' : 'تنبيه'));
     final List<WordIssue> issues = prog.issues[i] ??
         const <WordIssue>[
           WordIssue(
@@ -336,33 +358,49 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
 
 /// Ayah-end medallion (tap = start reciting from this ayah): gold ring, green once the ayah is done.
 class _AyahMarker extends StatelessWidget {
-  const _AyahMarker({required this.number, required this.current, required this.done, required this.onTap});
+  const _AyahMarker({required this.number, required this.current, required this.done, required this.isEnd, required this.onTap, required this.onLongPress});
 
   final int number;
   final bool current;
   final bool done;
+
+  /// The reader chose to stop at this ayah (small gold flag on the medallion).
+  final bool isEnd;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-        margin: const EdgeInsets.symmetric(horizontal: 5),
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          shape: number > 99 ? BoxShape.rectangle : BoxShape.circle,
-          borderRadius: number > 99 ? BorderRadius.circular(20) : null,
-          border: Border.all(color: current ? MushafPalette.current : MushafPalette.goldDark, width: current ? 2.4 : 1.5),
-          color: done ? MushafPalette.correct.withValues(alpha: 0.16) : MushafPalette.white.withValues(alpha: 0.35),
-        ),
-        child: Text(
-          toArabicDigits(number),
-          style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, fontWeight: FontWeight.w800, color: done ? MushafPalette.correct : MushafPalette.ink, height: 1.1),
-        ),
+      onLongPress: onLongPress,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: <Widget>[
+          _medallion(),
+          if (isEnd)
+            const Positioned(top: -7, right: -2, child: Icon(Icons.flag_rounded, size: 17, color: MushafPalette.goldDark)),
+        ],
+      ),
+    );
+  }
+
+  Widget _medallion() {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+      margin: const EdgeInsets.symmetric(horizontal: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: number > 99 ? BoxShape.rectangle : BoxShape.circle,
+        borderRadius: number > 99 ? BorderRadius.circular(20) : null,
+        border: Border.all(color: current ? MushafPalette.current : MushafPalette.goldDark, width: current ? 2.4 : 1.5),
+        color: done ? MushafPalette.correct.withValues(alpha: 0.16) : MushafPalette.white.withValues(alpha: 0.35),
+      ),
+      child: Text(
+        toArabicDigits(number),
+        style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, fontWeight: FontWeight.w800, color: done ? MushafPalette.correct : MushafPalette.ink, height: 1.1),
       ),
     );
   }

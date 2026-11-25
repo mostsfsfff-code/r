@@ -8,6 +8,9 @@ analyzer:
     - rafiq_final_work/**
     - "**/rafiq_final_work/**"
     - rafiq_v*/**
+    # an accidental upload of the project into a sub-folder (proj/, rafiq_app/ ...) must never be analyzed twice
+    - proj/**
+    - "**/proj/**"
     - android/**
     - build/**
     - .dart_tool/**
