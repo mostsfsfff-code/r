@@ -11,7 +11,9 @@ class MushafFlow(unittest.TestCase):
         self.assertIn("engine.feed(_sid, samples)", c)  # capture callback follows the CURRENT session
     def test_screen_shows_whole_surah(self):
         s = rd("lib/features/memorize_engine/recitation_screen.dart")
-        for n in ("ListView.builder", "_AyahMarker", "WidgetSpan", "_curWordKey", "_follow"):
+        # the surah is shown page by page, each page laid out line by line like the printed mushaf (MushafPageLayout)
+        for n in ("PageView.builder", "MushafPageLayout", "MushafAyahMedallion", "_curWordKey", "_follow"):
             self.assertIn(n, s)
+        self.assertNotIn("WidgetSpan", s)  # a free-flowing paragraph is what scattered the words
         self.assertNotIn("Colors.", s.replace("RafiqColors.", ""))
 if __name__ == "__main__": unittest.main()

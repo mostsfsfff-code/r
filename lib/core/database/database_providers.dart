@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/mushaf/ayah_search.dart';
+import '../data/mushaf_lines.dart';
 import '../data/mushaf_pages.dart';
 import 'models.dart';
 import 'rafiq_database.dart';
@@ -50,6 +51,9 @@ final allSurahsProvider = FutureProvider<List<Surah>>((ref) async {
 });
 
 final mushafPagesProvider = FutureProvider<MushafPages>((ref) => MushafPages.load());
+
+/// The printed line breaks of the 604 pages (which words sit on which of the 15 lines).
+final mushafLinesProvider = FutureProvider<MushafLines>((ref) => MushafLines.load());
 
 final pageAyahsProvider = FutureProvider.autoDispose.family<List<Ayah>, int>((ref, int page) async {
   final RafiqDatabase db = await ref.watch(databaseProvider.future);

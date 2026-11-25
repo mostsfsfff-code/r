@@ -5,6 +5,7 @@ import '../../core/audio_engine/audio_capture_service.dart';
 import '../../core/audio_engine/engine_providers.dart';
 import '../../core/audio_engine/evaluation_mode.dart';
 import '../../core/database/database_providers.dart';
+import '../../core/data/mushaf_lines.dart';
 import '../../core/data/mushaf_pages.dart';
 import '../../core/database/models.dart';
 import '../../core/database/rafiq_database.dart';
@@ -19,6 +20,7 @@ import '../../core/theme/mushaf_palette.dart';
 import 'widgets/mushaf_chrome.dart';
 import 'widgets/recitation_widgets.dart';
 import '../mistakes/mistake_log_screen.dart';
+import '../mushaf/mushaf_page_layout.dart';
 import '../mistakes/mistakes_here.dart';
 
 /// Shared screen for the two modes:
@@ -45,10 +47,12 @@ class RecitationScreen extends ConsumerStatefulWidget {
 class _RecitationScreenState extends ConsumerState<RecitationScreen>
     with WidgetsBindingObserver {
   late final RecitationSessionController _controller;
-  final ScrollController _scroll = ScrollController();
+  PageController? _pager;
+  int _firstPage = 1;
+  int _lastPage = 1;
+  int _shownPage = 1;
   final GlobalKey _curWordKey = GlobalKey();
   String _followed = '';
-  static const int _groupSize = 6;
 
   @override
   void initState() {
@@ -80,13 +84,24 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
-    _scroll.dispose();
+    _pager?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final bool memorize = widget.mode == EvaluationMode.memorize;
+    final MushafPages? pages = ref.watch(mushafPagesProvider).value;
+    final MushafLines? mushaf = ref.watch(mushafLinesProvider).value;
+    if (pages == null || mushaf == null) {
+      return const Scaffold(backgroundColor: MushafPalette.paperBottom, body: Center(child: CircularProgressIndicator()));
+    }
+    if (_pager == null) {
+      _firstPage = pages.pageOf(widget.surah.id, 1);
+      _lastPage = pages.pageOf(widget.surah.id, widget.ayahs.length);
+      _shownPage = pages.pageOf(widget.surah.id, widget.startAyahIndex + 1).clamp(_firstPage, _lastPage).toInt();
+      _pager = PageController(initialPage: _shownPage - _firstPage);
+    }
     return AnimatedBuilder(
       animation: _controller,
       builder: (BuildContext context, Widget? child) {
@@ -94,8 +109,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
 
         final bool hasIssues = c.hasIssuesAnywhere;
         final bool untouched = !c.listening && !c.ayahComplete && c.statuses.every((WordStatus st) => st == WordStatus.pending);
-        _follow(c);
-        final int groups = (c.ayahs.length + _groupSize - 1) ~/ _groupSize;
+        _follow(c, pages);
 
         return Scaffold(
           backgroundColor: MushafPalette.paperBottom,
@@ -130,43 +144,20 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
               ),
               Expanded(
                 child: MushafPaper(
-                  child: Stack(
+                  child: Column(
                     children: <Widget>[
-                      ListView.builder(
-                        controller: _scroll,
-                        padding: const EdgeInsets.fromLTRB(10, 0, 10, 34),
-                        itemCount: groups + 2,
-                        itemBuilder: (BuildContext context, int index) {
-                          if (index == 0) {
-                            return MushafPageHeader(surahName: widget.surah.nameAr, showBasmala: widget.surah.id != 1 && widget.surah.id != 9);
-                          }
-                          if (index == groups + 1) {
-                            return c.surahComplete
-                                ? const Padding(padding: EdgeInsets.only(top: 12), child: _CompletionNote(text: 'أتممت السورة، بارك الله فيك'))
-                                : c.rangeComplete
-                                    ? const Padding(padding: EdgeInsets.only(top: 12), child: _CompletionNote(text: 'أتممت المقطع الذي اخترته'))
-                                    : const SizedBox(height: 8);
-                          }
-                          return _group(context, c, index - 1, memorize);
-                        },
-                      ),
-                      Positioned(
-                        left: 12,
-                        right: 12,
-                        bottom: 6,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            if (!c.engineAvailable) const _NoModelBanner(),
-                            if (c.errorMessage != null || c.liveHint != null) _StatusBanner(icon: Icons.info_outline_rounded, message: c.errorMessage ?? c.liveHint!)
-                            else if (hasIssues) const _StatusBanner(icon: Icons.touch_app_rounded, message: 'اضغط على أي كلمة ملوّنة أو مظلّلة لمعرفة السبب')
-                            else if (untouched)
-                              _StatusBanner(
-                                icon: Icons.mic_none_rounded,
-                                message: memorize ? 'الكلمات مخفية: اقرأها من حفظك لتنكشف. المس رقم آية لتبدأ منها، واضغط عليه مطوّلًا لتنتهي عندها.' : 'اقرأ بصوتك وستتلوّن الكلمات. المس رقم آية لتبدأ منها، واضغط عليه مطوّلًا لتنتهي عندها.',
-                              ),
-                          ],
+                      Expanded(
+                        child: PageView.builder(
+                          controller: _pager,
+                          itemCount: _lastPage - _firstPage + 1,
+                          onPageChanged: (int i) => _shownPage = _firstPage + i,
+                          itemBuilder: (BuildContext context, int i) => _page(context, c, mushaf, _firstPage + i, memorize),
                         ),
+                      ),
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 180),
+                        alignment: Alignment.topCenter,
+                        child: _statusArea(c, memorize, hasIssues, untouched),
                       ),
                     ],
                   ),
@@ -180,14 +171,38 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
     );
   }
 
+  /// The notes under the page (no overlay: the page above is resized, so no printed line is ever covered).
+  Widget _statusArea(RecitationSessionController c, bool memorize, bool hasIssues, bool untouched) {
+    final List<Widget> items = <Widget>[
+      if (!c.engineAvailable) const _NoModelBanner(),
+      if (c.errorMessage != null || c.liveHint != null)
+        _StatusBanner(icon: Icons.info_outline_rounded, message: c.errorMessage ?? c.liveHint!)
+      else if (hasIssues)
+        const _StatusBanner(icon: Icons.touch_app_rounded, message: 'اضغط على أي كلمة ملوّنة أو مظلّلة لمعرفة السبب')
+      else if (untouched)
+        _StatusBanner(
+          icon: Icons.mic_none_rounded,
+          message: memorize ? 'الكلمات مخفية: اقرأها من حفظك لتنكشف. المس رقم آية لتبدأ منها، واضغط عليه مطوّلًا لتنتهي عندها.' : 'اقرأ بصوتك وستتلوّن الكلمات. المس رقم آية لتبدأ منها، واضغط عليه مطوّلًا لتنتهي عندها.',
+        ),
+      if (c.surahComplete)
+        const _CompletionNote(text: 'أتممت السورة، بارك الله فيك')
+      else if (c.rangeComplete)
+        const _CompletionNote(text: 'أتممت المقطع الذي اخترته'),
+    ];
+    if (items.isEmpty) {
+      return const SizedBox(width: double.infinity);
+    }
+    return Padding(padding: const EdgeInsets.fromLTRB(12, 4, 12, 8), child: Column(mainAxisSize: MainAxisSize.min, children: items));
+  }
+
   /// " • صفحة ٢٠٢" for the ayah on screen, from the Madinah mushaf page map (empty until it has loaded).
   String pageText(WidgetRef ref, int surah, int ayah) {
     final MushafPages? pages = ref.watch(mushafPagesProvider).value;
     return pages == null ? '' : ' • صفحة ${toArabicDigits(pages.pageOf(surah, ayah))}';
   }
 
-  /// Keeps the word being recited on screen (and jumps across the surah when the ayah changes).
-  void _follow(RecitationSessionController c) {
+  /// Turns to the page of the ayah being recited (when the ayah changes) and keeps the current word on screen.
+  void _follow(RecitationSessionController c, MushafPages pages) {
     final String key = '${c.ayahIndex}:${c.currentWordIndex}';
     if (key == _followed) {
       return;
@@ -197,91 +212,113 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
     if (!c.listening && !ayahChanged) {
       return;
     }
+    final int target = pages.pageOf(widget.surah.id, c.currentAyah.number).clamp(_firstPage, _lastPage).toInt();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;
       }
-      void ensure() {
-        final BuildContext? ctx = _curWordKey.currentContext;
-        if (ctx != null) {
-          Scrollable.ensureVisible(
-            ctx,
-            alignment: 0.3,
-            duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 350),
-            curve: Curves.easeOutCubic,
-          );
+      final PageController? pager = _pager;
+      if (ayahChanged && pager != null && pager.hasClients && target != _shownPage) {
+        final int index = target - _firstPage;
+        if ((target - _shownPage).abs() > 1 || reduceMotion(context)) {
+          pager.jumpToPage(index);
+        } else {
+          pager.animateToPage(index, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
         }
+        _shownPage = target;
       }
-
-      if (_curWordKey.currentContext != null) {
-        ensure();
-      } else if (_scroll.hasClients) {
-        final int groups = (c.ayahs.length + _groupSize - 1) ~/ _groupSize;
-        final double target = _scroll.position.maxScrollExtent * (c.ayahIndex ~/ _groupSize) / (groups <= 1 ? 1 : groups);
-        _scroll.jumpTo(target.clamp(0.0, _scroll.position.maxScrollExtent));
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            ensure();
-          }
-        });
-      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          return;
+        }
+        final BuildContext? ctx = _curWordKey.currentContext;
+        if (ctx == null) {
+          return;
+        }
+        // Only a page taller than the screen scrolls (the nearest scrollable is that page's own vertical one).
+        final ScrollableState scrollable = Scrollable.of(ctx);
+        final RenderObject? box = ctx.findRenderObject();
+        if (box != null && scrollable.position.maxScrollExtent > 0) {
+          scrollable.position.ensureVisible(box, alignment: 0.5, duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+        }
+      });
     });
   }
 
-  /// A run of ayahs flowing like a printed mushaf page: words are inline, each ayah ends with its number medallion.
-  Widget _group(BuildContext context, RecitationSessionController c, int g, bool memorize) {
-    final int from = g * _groupSize;
-    final int to = (from + _groupSize) > c.ayahs.length ? c.ayahs.length : from + _groupSize;
-    final List<InlineSpan> spans = <InlineSpan>[];
-    for (int ai = from; ai < to; ai++) {
-      final AyahProgress p = c.progressFor(ai);
-      final List<AyahWord> words = c.ayahs[ai].words;
-      final bool isCurrentAyah = ai == c.ayahIndex;
-      for (int i = 0; i < words.length; i++) {
-        final WordStatus st = p.statuses[i];
-        final bool isCur = isCurrentAyah && i == p.currentWord && !p.complete;
-        final bool flagged = st == WordStatus.warning || st == WordStatus.incorrect || st == WordStatus.uncertain || st == WordStatus.tajweed;
-        spans.add(WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: WordChip(
-            paper: true,
-            key: isCur ? _curWordKey : null,
-            text: words[i].text,
-            status: st,
-            isCurrent: isCur,
-            hidden: memorize && (st == WordStatus.pending || st == WordStatus.incorrect || st == WordStatus.uncertain),
-            showFirstLetter: c.showFirstLetter,
-            shakeToken: p.shakeTokens[i],
-            onTap: flagged ? () => _showWordIssues(context, c, ai, i) : null,
-          ),
-        ));
-      }
-      spans.add(WidgetSpan(
-        alignment: PlaceholderAlignment.middle,
-        child: _AyahMarker(
-          number: c.ayahs[ai].number,
-          current: isCurrentAyah,
-          done: p.complete,
-          isEnd: c.endAyahIndex == ai,
-          onTap: () => c.jumpToAyah(ai),
-          onLongPress: () {
-            final String? note = c.toggleEndAyah(ai);
-            if (note != null) {
-              ScaffoldMessenger.of(context)
-                ..clearSnackBars()
-                ..showSnackBar(SnackBar(content: Text(note)));
+  /// One printed page of the mushaf. Ayat of this surah are live words (colours, taps); ayat of a neighbouring surah that
+  /// share the printed page are shown dimmed, as in the book.
+  Widget _page(BuildContext context, RecitationSessionController c, MushafLines mushaf, int page, bool memorize) {
+    final List<MushafLine> lines = mushaf.page(page);
+    final bool hasForeign = lines.any((MushafLine l) => l.segments.any((MushafSegment s) => s.surahId != widget.surah.id));
+    return Consumer(
+      builder: (BuildContext context, WidgetRef ref, Widget? _) {
+        final List<Ayah>? extra = hasForeign ? ref.watch(pageAyahsProvider(page)).value : const <Ayah>[];
+        if (extra == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final Map<int, List<String>> words = <int, List<String>>{};
+        for (final Ayah a in extra) {
+          if (a.surahId != widget.surah.id) {
+            words[a.id] = splitAyahWords(a.text);
+          }
+        }
+        for (final MushafLine l in lines) {
+          for (final MushafSegment s in l.segments) {
+            if (s.surahId == widget.surah.id && s.ayahNumber <= c.ayahs.length) {
+              words.putIfAbsent(s.ayahId, () => <String>[for (final AyahWord w in c.ayahs[s.ayahNumber - 1].words) w.text]);
             }
+          }
+        }
+        return MushafPageLayout(
+          page: page,
+          lines: lines,
+          surahName: (int id) => ref.read(allSurahsProvider).value?[id - 1].nameAr ?? '',
+          wordsOf: (int id) => words[id],
+          wordBuilder: (BuildContext context, int ayahId, int i, String text, double fontSize) {
+            if (ayahId ~/ 1000 != widget.surah.id) {
+              return Text(text, softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: fontSize, height: 1.5, color: MushafPalette.mutedInk));
+            }
+            final int ai = ayahId % 1000 - 1;
+            final AyahProgress p = c.progressFor(ai);
+            final WordStatus st = p.statuses[i];
+            final bool isCur = ai == c.ayahIndex && i == p.currentWord && !p.complete;
+            final bool flagged = st == WordStatus.warning || st == WordStatus.incorrect || st == WordStatus.uncertain || st == WordStatus.tajweed;
+            return WordChip(
+              paper: true,
+              fontSize: fontSize,
+              key: isCur ? _curWordKey : null,
+              text: text,
+              status: st,
+              isCurrent: isCur,
+              hidden: memorize && (st == WordStatus.pending || st == WordStatus.incorrect || st == WordStatus.uncertain),
+              showFirstLetter: c.showFirstLetter,
+              shakeToken: p.shakeTokens[i],
+              onTap: flagged ? () => _showWordIssues(context, c, ai, i) : null,
+            );
           },
-        ),
-      ));
-    }
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Text.rich(
-        TextSpan(children: spans),
-        textDirection: TextDirection.rtl,
-        textAlign: TextAlign.justify,
-      ),
+          markerBuilder: (BuildContext context, int ayahId, double size) {
+            final int number = ayahId % 1000;
+            if (ayahId ~/ 1000 != widget.surah.id) {
+              return MushafAyahMedallion(number: number, size: size);
+            }
+            final int ai = number - 1;
+            final AyahProgress p = c.progressFor(ai);
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => c.jumpToAyah(ai),
+              onLongPress: () {
+                final String? note = c.toggleEndAyah(ai);
+                if (note != null) {
+                  ScaffoldMessenger.of(context)
+                    ..clearSnackBars()
+                    ..showSnackBar(SnackBar(content: Text(note)));
+                }
+              },
+              child: MushafAyahMedallion(number: number, size: size, current: ai == c.ayahIndex, done: p.complete, isEnd: c.endAyahIndex == ai),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -352,56 +389,6 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
           ),
         );
       },
-    );
-  }
-}
-
-/// Ayah-end medallion (tap = start reciting from this ayah): gold ring, green once the ayah is done.
-class _AyahMarker extends StatelessWidget {
-  const _AyahMarker({required this.number, required this.current, required this.done, required this.isEnd, required this.onTap, required this.onLongPress});
-
-  final int number;
-  final bool current;
-  final bool done;
-
-  /// The reader chose to stop at this ayah (small gold flag on the medallion).
-  final bool isEnd;
-  final VoidCallback onTap;
-  final VoidCallback onLongPress;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: <Widget>[
-          _medallion(),
-          if (isEnd)
-            const Positioned(top: -7, right: -2, child: Icon(Icons.flag_rounded, size: 17, color: MushafPalette.goldDark)),
-        ],
-      ),
-    );
-  }
-
-  Widget _medallion() {
-    return Container(
-      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-      margin: const EdgeInsets.symmetric(horizontal: 5),
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: number > 99 ? BoxShape.rectangle : BoxShape.circle,
-        borderRadius: number > 99 ? BorderRadius.circular(20) : null,
-        border: Border.all(color: current ? MushafPalette.current : MushafPalette.goldDark, width: current ? 2.4 : 1.5),
-        color: done ? MushafPalette.correct.withValues(alpha: 0.16) : MushafPalette.white.withValues(alpha: 0.35),
-      ),
-      child: Text(
-        toArabicDigits(number),
-        style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, fontWeight: FontWeight.w800, color: done ? MushafPalette.correct : MushafPalette.ink, height: 1.1),
-      ),
     );
   }
 }

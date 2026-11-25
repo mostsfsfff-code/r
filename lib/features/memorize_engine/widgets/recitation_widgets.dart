@@ -67,7 +67,11 @@ class WordChip extends StatelessWidget {
     required this.shakeToken,
     this.onTap,
     this.paper = false,
+    this.fontSize,
   });
+
+  /// Font size set by the mushaf page layout (which also sizes the box around the word, so no side padding is added).
+  final double? fontSize;
 
   /// Parchment page: ink on paper, with colours picked for contrast there.
   final bool paper;
@@ -130,7 +134,7 @@ class WordChip extends StatelessWidget {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            padding: EdgeInsets.symmetric(horizontal: fontSize == null ? 6 : 0, vertical: 2),
             decoration: status == WordStatus.tajweed
                 ? BoxDecoration(
                     color: paper ? MushafPalette.tajweedShade.withValues(alpha: 0.7) : RafiqColors.wordUncertainText.withValues(alpha: 0.3),
@@ -142,11 +146,11 @@ class WordChip extends StatelessWidget {
               curve: Curves.easeOutCubic,
               style: TextStyle(
                 fontFamily: 'AmiriQuran',
-                fontSize: paper ? 29 : (hidden ? 30 : 33),
-                height: paper ? 2.0 : 1.95,
+                fontSize: fontSize ?? (paper ? 29 : (hidden ? 30 : 33)),
+                height: fontSize != null ? 1.5 : (paper ? 2.0 : 1.95),
                 color: color,
               ),
-              child: Text(display),
+              child: Text(display, softWrap: false, textDirection: TextDirection.rtl),
             ),
           ),
         ),

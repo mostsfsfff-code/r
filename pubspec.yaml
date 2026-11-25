@@ -42,6 +42,7 @@ flutter:
     - assets/qps_reference.bin
     - assets/quran_text.json
     - assets/mushaf_pages.json
+    - assets/mushaf_lines.json
     - assets/licenses/
     - assets/sfx/
     - assets/frontend/

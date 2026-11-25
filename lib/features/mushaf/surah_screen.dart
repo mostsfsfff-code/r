@@ -1,8 +1,8 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/audio_engine/evaluation_mode.dart';
+import '../../core/data/mushaf_lines.dart';
 import '../../core/data/mushaf_pages.dart';
 import '../../core/database/database_providers.dart';
 import '../../core/database/models.dart';
@@ -12,14 +12,13 @@ import '../../core/tajweed/tajweed_rule.dart';
 import '../../core/theme/mushaf_palette.dart';
 import '../memorize_engine/recitation_screen.dart';
 import '../memorize_engine/widgets/mushaf_chrome.dart';
+import 'mushaf_page_layout.dart';
 import 'surah_picker.dart';
 import '../memorize_guide/memorize_setup_screen.dart';
 import '../mistakes/mistakes_here.dart';
 
-const String _basmala = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ';
-
-/// The Mushaf reader: the 604 pages of the Madinah mushaf, turned by swiping like a book. Each page holds exactly the ayat
-/// the printed mushaf has on that page (Tanzil page map), with its page number and juz. The index icon opens the surah
+/// The Mushaf reader: the 604 pages of the Madinah mushaf, turned by swiping like a book. Each page has exactly the printed
+/// 15 lines of the mushaf (assets/mushaf_lines.json), justified to the page width, with its page number and juz. The index icon opens the surah
 /// list and the search over the text of every ayah.
 class SurahScreen extends ConsumerStatefulWidget {
   const SurahScreen({super.key, required this.initialPage, this.highlightAyahId});
@@ -37,7 +36,6 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
   late final PageController _pages = PageController(initialPage: widget.initialPage - 1);
   late int _page = widget.initialPage;
   late int? _mark = widget.highlightAyahId;
-  double _fontSize = 28;
   bool _busy = false;
 
   @override
@@ -170,8 +168,6 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
             subtitle: 'الجزء ${toArabicDigits(pages.juzOfPage(_page))} • صفحة ${toArabicDigits(_page)}',
             onBack: () => Navigator.of(context).maybePop(),
             actions: <Widget>[
-              MushafHeaderAction(icon: Icons.text_decrease_rounded, tooltip: 'تصغير الخط', onPressed: () => setState(() => _fontSize = (_fontSize - 2).clamp(20, 42))),
-              MushafHeaderAction(icon: Icons.text_increase_rounded, tooltip: 'تكبير الخط', onPressed: () => setState(() => _fontSize = (_fontSize + 2).clamp(20, 42))),
               MushafHeaderAction(icon: Icons.format_list_numbered_rounded, tooltip: 'فهرس المصحف والبحث', onPressed: () => _openIndex(pages, all)),
             ],
           ),
@@ -188,7 +184,6 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
                   key: ValueKey<int>(i),
                   page: i + 1,
                   surahs: all,
-                  fontSize: _fontSize,
                   markId: _mark,
                   onAyahTap: (Ayah a) => _showAyahSheet(all[a.surahId - 1], a, i + 1),
                 ),
@@ -252,155 +247,49 @@ class _GoldButton extends StatelessWidget {
   }
 }
 
-/// One printed page: its ayat in reading order, a surah banner (and the basmala) where a surah begins, the page number at the foot.
-class _MushafPageView extends ConsumerStatefulWidget {
-  const _MushafPageView({super.key, required this.page, required this.surahs, required this.fontSize, required this.markId, required this.onAyahTap});
+/// One printed page, laid out line by line exactly like the Madinah mushaf (see [MushafPageLayout]).
+class _MushafPageView extends ConsumerWidget {
+  const _MushafPageView({super.key, required this.page, required this.surahs, required this.markId, required this.onAyahTap});
 
   final int page;
   final List<Surah> surahs;
-  final double fontSize;
   final int? markId;
   final ValueChanged<Ayah> onAyahTap;
 
   @override
-  ConsumerState<_MushafPageView> createState() => _MushafPageViewState();
-}
-
-class _MushafPageViewState extends ConsumerState<_MushafPageView> {
-  final List<TapGestureRecognizer> _taps = <TapGestureRecognizer>[];
-
-  @override
-  void dispose() {
-    for (final TapGestureRecognizer t in _taps) {
-      t.dispose();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<List<Ayah>> async = ref.watch(pageAyahsProvider(page));
+    final MushafLines? lines = ref.watch(mushafLinesProvider).value;
+    final List<Ayah>? ayahs = async.value;
+    if (async.hasError) {
+      return const Center(child: Text('تعذّر تحميل الصفحة.'));
     }
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final AsyncValue<List<Ayah>> async = ref.watch(pageAyahsProvider(widget.page));
-    return async.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (Object e, StackTrace s) => const Center(child: Text('تعذّر تحميل الصفحة.')),
-      data: (List<Ayah> ayahs) {
-        for (final TapGestureRecognizer t in _taps) {
-          t.dispose();
-        }
-        _taps.clear();
-        final List<Widget> blocks = <Widget>[];
-        List<InlineSpan> run = <InlineSpan>[];
-        void flush() {
-          if (run.isEmpty) {
-            return;
-          }
-          blocks.add(
-            Text.rich(
-              TextSpan(children: run, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: widget.fontSize, height: 2.1, color: MushafPalette.ink)),
-              textAlign: TextAlign.justify,
-              textDirection: TextDirection.rtl,
-            ),
-          );
-          run = <InlineSpan>[];
-        }
-
-        for (final Ayah a in ayahs) {
-          if (a.number == 1) {
-            flush();
-            blocks.add(_SurahBanner(name: widget.surahs[a.surahId - 1].nameAr));
-            if (a.surahId != 1 && a.surahId != 9) {
-              blocks.add(Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(_basmala, textAlign: TextAlign.center, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: widget.fontSize + 1, height: 1.9, color: MushafPalette.ink)),
-              ));
-            }
-          }
-          final TapGestureRecognizer tap = TapGestureRecognizer()..onTap = () => widget.onAyahTap(a);
-          _taps.add(tap);
-          final bool marked = widget.markId == a.id;
-          run.add(TextSpan(
-            text: '${a.text} ',
-            recognizer: tap,
-            style: marked ? TextStyle(backgroundColor: MushafPalette.correct.withValues(alpha: 0.22)) : null,
-          ));
-          run.add(WidgetSpan(alignment: PlaceholderAlignment.middle, child: GestureDetector(onTap: tap.onTap, child: _AyahMarker(number: a.number, size: widget.fontSize * 1.15))));
-          run.add(const TextSpan(text: ' '));
-        }
-        flush();
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 22),
-          children: <Widget>[
-            ...blocks,
-            const SizedBox(height: 8),
-            Center(child: _PagePill(number: widget.page)),
-          ],
+    if (ayahs == null || lines == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final Map<int, Ayah> byId = <int, Ayah>{for (final Ayah a in ayahs) a.id: a};
+    final Map<int, List<String>> words = <int, List<String>>{for (final Ayah a in ayahs) a.id: splitAyahWords(a.text)};
+    return MushafPageLayout(
+      page: page,
+      lines: lines.page(page),
+      surahName: (int id) => surahs[id - 1].nameAr,
+      wordsOf: (int id) => words[id],
+      wordBuilder: (BuildContext context, int ayahId, int index, String text, double fontSize) {
+        final bool marked = markId == ayahId;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onAyahTap(byId[ayahId]!),
+          child: Container(
+            color: marked ? MushafPalette.correct.withValues(alpha: 0.22) : null,
+            child: Text(text, softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: fontSize, height: 1.5, color: MushafPalette.ink)),
+          ),
         );
       },
-    );
-  }
-}
-
-class _SurahBanner extends StatelessWidget {
-  const _SurahBanner({required this.name});
-
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      decoration: BoxDecoration(color: MushafPalette.greenDeep, borderRadius: BorderRadius.circular(14), border: Border.all(color: MushafPalette.gold, width: 1.6)),
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(11), border: Border.all(color: MushafPalette.gold.withValues(alpha: 0.55))),
-        child: Text('سورة $name', style: const TextStyle(fontFamily: 'Amiri', fontSize: 28, fontWeight: FontWeight.w700, color: MushafPalette.goldLight, height: 1.3)),
+      markerBuilder: (BuildContext context, int ayahId, double size) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onAyahTap(byId[ayahId]!),
+        child: MushafAyahMedallion(number: ayahId % 1000, size: size, marked: markId == ayahId),
       ),
-    );
-  }
-}
-
-class _AyahMarker extends StatelessWidget {
-  const _AyahMarker({required this.number, required this.size});
-
-  final int number;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final String label = toArabicDigits(number);
-    return Container(
-      constraints: BoxConstraints(minWidth: size, minHeight: size),
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: label.length > 2 ? BoxShape.rectangle : BoxShape.circle,
-        borderRadius: label.length > 2 ? BorderRadius.circular(size) : null,
-        border: Border.all(color: MushafPalette.goldDark, width: 1.4),
-        color: MushafPalette.white.withValues(alpha: 0.35),
-      ),
-      child: Text(label, style: TextStyle(fontFamily: 'Tajawal', fontSize: size * 0.42, fontWeight: FontWeight.w800, color: MushafPalette.ink, height: 1.1)),
-    );
-  }
-}
-
-class _PagePill extends StatelessWidget {
-  const _PagePill({required this.number});
-
-  final int number;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 4),
-      decoration: BoxDecoration(
-        color: MushafPalette.paperTop,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MushafPalette.goldDark, width: 1.5),
-      ),
-      child: Text(toArabicDigits(number), style: const TextStyle(fontFamily: 'Amiri', fontSize: 20, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
     );
   }
 }
