@@ -6,16 +6,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/audio_engine/audio_capture_service.dart';
 import '../../core/audio_engine/engine_providers.dart';
 import '../../core/audio_engine/evaluation_mode.dart';
+import '../../core/data/mushaf_lines.dart';
+import '../../core/data/mushaf_pages.dart';
 import '../../core/database/database_providers.dart';
 import '../../core/database/models.dart';
 import '../../core/database/rafiq_database.dart';
 import '../../core/tajweed/arabic_text.dart';
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/mushaf_palette.dart';
 import '../memorize_engine/recitation_session_controller.dart';
 import '../memorize_engine/widgets/mushaf_chrome.dart';
 import '../memorize_engine/widgets/recitation_widgets.dart';
 import '../mistakes/mistake_log_screen.dart';
 import '../mistakes/mistakes_here.dart';
+import '../mushaf/mushaf_page_layout.dart';
+import '../mushaf/mushaf_reader_frame.dart';
 import 'memorize_flow.dart';
 
 /// "هيا نحفظ معاً": runs a [MemorizeFlow] with the recitation engine. Each step is one guided pass
@@ -36,7 +41,10 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
   late final RecitationSessionController _c;
   late final MemorizeFlow _flow;
   final GlobalKey _curWordKey = GlobalKey();
-  final ScrollController _scroll = ScrollController();
+  PageController? _pager;
+  int _firstPage = 1;
+  int _lastPage = 1;
+  int _shownPage = 1;
   Timer? _timer;
   String? _note;
   bool _transitioning = true;
@@ -81,7 +89,7 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
     _timer?.cancel();
     _c.removeListener(_onController);
     _c.dispose();
-    _scroll.dispose();
+    _pager?.dispose();
     super.dispose();
   }
 
@@ -179,9 +187,34 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
 
   String _rangeText(int from, int to) => from == to ? 'الآية ${toArabicDigits(widget.ayahs[from].number)}' : 'الآيات ${toArabicDigits(widget.ayahs[from].number)}–${toArabicDigits(widget.ayahs[to].number)}';
 
+  /// The instruction of the current step, floated over the foot of the page.
+  String _instruction(MemStep s) {
+    switch (s.kind) {
+      case StepKind.learn:
+        return 'اقرأ الجزء ${toArabicDigits(s.chunk + 1)} • المرة ${toArabicDigits(s.rep)} من ${toArabicDigits(s.reps)}';
+      case StepKind.relearn:
+        return 'لنكرر ${s.from == widget.chunks[s.chunk].from ? 'الجزء ${toArabicDigits(s.chunk + 1)}' : 'الأجزاء ١–${toArabicDigits(s.chunk + 1)}'} • مرة ${toArabicDigits(s.rep)} من ${toArabicDigits(s.reps)}';
+      case StepKind.recall:
+        return 'سمّع الجزء ${toArabicDigits(s.chunk + 1)} من حفظك • النص مخفي';
+      case StepKind.recallAll:
+        return 'سمّع الأجزاء ١–${toArabicDigits(s.chunk + 1)} معًا من حفظك • النص مخفي';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final MemStep s = _flow.step;
+    final MushafPages? pages = ref.watch(mushafPagesProvider).value;
+    final MushafLines? mushaf = ref.watch(mushafLinesProvider).value;
+    if (pages == null || mushaf == null) {
+      return const Scaffold(backgroundColor: MushafPalette.paperBottom, body: Center(child: CircularProgressIndicator()));
+    }
+    if (_pager == null) {
+      _firstPage = pages.pageOf(widget.surah.id, 1);
+      _lastPage = pages.pageOf(widget.surah.id, widget.ayahs.length);
+      _shownPage = pages.pageOf(widget.surah.id, widget.ayahs[widget.chunks.first.from].number).clamp(_firstPage, _lastPage).toInt();
+      _pager = PageController(initialPage: _shownPage - _firstPage);
+    }
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (bool didPop, Object? result) async {
@@ -195,49 +228,67 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
       child: AnimatedBuilder(
         animation: _c,
         builder: (BuildContext context, Widget? child) {
+          if (_done) {
+            return Scaffold(
+              backgroundColor: MushafPalette.paperBottom,
+              body: Column(
+                children: <Widget>[
+                  MushafHeader(surahName: widget.surah.nameAr, subtitle: 'اكتمل الحفظ', onBack: () => Navigator.of(context).pop(), actions: const <Widget>[]),
+                  Expanded(child: _Summary(flow: _flow, ayahs: widget.ayahs, chunks: widget.chunks, rangeText: _rangeText)),
+                ],
+              ),
+            );
+          }
+          _follow(s, pages);
+          final String? hint = _note ?? _c.errorMessage ?? _c.liveHint;
+          final _NoteData note = _note != null
+              ? _NoteData(Icons.check_circle_rounded, _note!)
+              : (_c.errorMessage != null || _c.liveHint != null)
+                  ? _NoteData(Icons.info_outline_rounded, hint!)
+                  : (_paused && _c.engineAvailable)
+                      ? const _NoteData(Icons.pause_circle_outline_rounded, 'متوقف مؤقتًا. اضغط الميكروفون أو زر المتابعة.')
+                      : _NoteData(s.visible ? Icons.menu_book_rounded : Icons.visibility_off_rounded, _instruction(s));
           return Scaffold(
             backgroundColor: MushafPalette.paperBottom,
-            body: Column(
-              children: <Widget>[
-                MushafHeader(
-                  surahName: widget.surah.nameAr,
-                  subtitle: _done
-                      ? 'اكتمل الحفظ'
-                      : '${_rangeText(widget.chunks.first.from, widget.chunks.last.to)} • الجزء ${toArabicDigits(s.chunk + 1)} من ${toArabicDigits(widget.chunks.length)}',
-                  onBack: () async {
-                    if (await _confirmExit() && context.mounted) {
-                      Navigator.of(context).pop();
-                    }
-                  },
-                  actions: <Widget>[
-                    if (!_done && !s.visible)
-                      MushafHeaderAction(
+            body: MushafReaderFrame(
+              title: widget.surah.nameAr,
+              subtitle: 'الجزء ${toArabicDigits(s.chunk + 1)} من ${toArabicDigits(widget.chunks.length)} • ${_rangeText(s.from, s.to)}',
+              onBack: () async {
+                if (await _confirmExit() && context.mounted) {
+                  Navigator.of(context).pop();
+                }
+              },
+              actions: <Widget>[
+                if (_c.engineAvailable) MushafBarAction(icon: _paused ? Icons.play_arrow_rounded : Icons.pause_rounded, tooltip: _paused ? 'متابعة' : 'إيقاف مؤقت', onPressed: _togglePause),
+                MushafBarMenu(
+                  entries: <MushafMenuEntry>[
+                    if (!s.visible)
+                      MushafMenuEntry(
                         icon: _c.showFirstLetter ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded,
-                        tooltip: _c.showFirstLetter ? 'إخفاء أول حرف' : 'إظهار أول حرف تلميحًا',
-                        onPressed: _c.toggleFirstLetter,
+                        label: _c.showFirstLetter ? 'إخفاء أول حرف' : 'إظهار أول حرف تلميحًا',
+                        onTap: _c.toggleFirstLetter,
                       ),
-                    if (!_done)
-                      MushafHeaderAction(
-                        icon: Icons.history_rounded,
-                        tooltip: 'أخطائي هنا',
-                        onPressed: () => showMistakesHere(
-                          context,
-                          ref,
-                          ayahIds: <int>{for (int i = s.from; i <= s.to; i++) widget.ayahs[i].id},
-                          title: '${_rangeText(s.from, s.to)} من سورة ${widget.surah.nameAr}',
-                        ),
+                    MushafMenuEntry(
+                      icon: Icons.history_rounded,
+                      label: 'أخطائي هنا',
+                      onTap: () => showMistakesHere(
+                        context,
+                        ref,
+                        ayahIds: <int>{for (int i = s.from; i <= s.to; i++) widget.ayahs[i].id},
+                        title: '${_rangeText(s.from, s.to)} من سورة ${widget.surah.nameAr}',
                       ),
-                    if (!_done && _c.engineAvailable)
-                      MushafHeaderAction(
-                        icon: _paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                        tooltip: _paused ? 'متابعة' : 'إيقاف مؤقت',
-                        onPressed: _togglePause,
-                      ),
+                    ),
                   ],
                 ),
-                Expanded(child: _done ? _Summary(flow: _flow, ayahs: widget.ayahs, chunks: widget.chunks, rangeText: _rangeText) : _body(context, s)),
-                if (!_done) _dock(),
               ],
+              pageBuilder: (BuildContext context, double fontScale) => PageView.builder(
+                controller: _pager,
+                itemCount: _lastPage - _firstPage + 1,
+                onPageChanged: (int i) => _shownPage = _firstPage + i,
+                itemBuilder: (BuildContext context, int i) => _page(context, mushaf, _firstPage + i, s, fontScale),
+              ),
+              bottom: _dock(s),
+              floatingNote: _Note(icon: note.icon, text: note.text),
             ),
           );
         },
@@ -245,12 +296,11 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
     );
   }
 
-  Widget _dock() {
+  Widget _dock(MemStep s) {
     if (_c.engineAvailable) {
-      return MushafDock(controller: _c);
+      return MushafMiniDock(controller: _c);
     }
-    final MemStep s = _flow.step;
-    return MushafDockShell(
+    return Center(
       child: s.graded
           ? Row(
               children: <Widget>[
@@ -263,166 +313,116 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
     );
   }
 
-  Widget _body(BuildContext context, MemStep s) {
-    final String title;
-    final String sub;
-    switch (s.kind) {
-      case StepKind.learn:
-        title = 'اقرأ الجزء ${toArabicDigits(s.chunk + 1)}';
-        sub = 'المرة ${toArabicDigits(s.rep)} من ${toArabicDigits(s.reps)} • النص أمامك';
-      case StepKind.relearn:
-        title = 'لنكرر ${s.from == widget.chunks[s.chunk].from ? 'الجزء ${toArabicDigits(s.chunk + 1)}' : 'الأجزاء ١–${toArabicDigits(s.chunk + 1)}'}';
-        sub = 'مرة إضافية ${toArabicDigits(s.rep)} من ${toArabicDigits(s.reps)} • النص أمامك';
-      case StepKind.recall:
-        title = 'سمّع الجزء ${toArabicDigits(s.chunk + 1)} من حفظك';
-        sub = 'النص مخفي • تنكشف الكلمة حين تقرؤها';
-      case StepKind.recallAll:
-        title = 'سمّع الأجزاء ١–${toArabicDigits(s.chunk + 1)} معًا من حفظك';
-        sub = 'النص مخفي • ${_rangeText(s.from, s.to)}';
-    }
-    _follow(s);
-    return MushafPaper(
-      child: Stack(
-        children: <Widget>[
-          ListView(
-            controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 90),
-            children: <Widget>[
-              _PlanStrip(chunks: widget.chunks, current: s.chunk, weak: _flow.weakChunks),
-              const SizedBox(height: 10),
-              _StepBanner(title: title, sub: sub, hidden: !s.visible),
-              const SizedBox(height: 6),
-              _words(context, s),
-            ],
-          ),
-          Positioned(
-            left: 12,
-            right: 12,
-            bottom: 8,
-            child: _note != null
-                ? _Note(icon: Icons.check_circle_rounded, text: _note!)
-                : (_c.errorMessage != null || _c.liveHint != null)
-                    ? _Note(icon: Icons.info_outline_rounded, text: _c.errorMessage ?? _c.liveHint!)
-                    : (_paused && _c.engineAvailable)
-                        ? const _Note(icon: Icons.pause_circle_outline_rounded, text: 'متوقف مؤقتًا. اضغط الميكروفون أو زر المتابعة.')
-                        : const SizedBox.shrink(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Keeps the word being read on screen.
-  void _follow(MemStep s) {
+  /// Turns to the page of the ayah being read and keeps the word being read on screen.
+  void _follow(MemStep s, MushafPages pages) {
     final String key = '${_c.ayahIndex}:${_c.currentWordIndex}:${s.kind.name}:${s.rep}';
     if (key == _followed) {
       return;
     }
     _followed = key;
+    final int target = pages.pageOf(widget.surah.id, widget.ayahs[_c.ayahIndex].number).clamp(_firstPage, _lastPage).toInt();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final BuildContext? ctx = _curWordKey.currentContext;
-      if (mounted && ctx != null) {
-        Scrollable.ensureVisible(ctx, alignment: 0.35, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+      if (!mounted) {
+        return;
       }
+      final PageController? pager = _pager;
+      if (pager != null && pager.hasClients && target != _shownPage) {
+        final int index = target - _firstPage;
+        if ((target - _shownPage).abs() > 1 || reduceMotion(context)) {
+          pager.jumpToPage(index);
+        } else {
+          pager.animateToPage(index, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
+        }
+        _shownPage = target;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          return;
+        }
+        final BuildContext? ctx = _curWordKey.currentContext;
+        if (ctx == null) {
+          return;
+        }
+        // Only a page taller than the screen scrolls (the nearest scrollable is that page's own vertical one).
+        final ScrollableState scrollable = Scrollable.of(ctx);
+        final RenderObject? box = ctx.findRenderObject();
+        if (box != null && scrollable.position.maxScrollExtent > 0) {
+          scrollable.position.ensureVisible(box, alignment: 0.5, duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+        }
+      });
     });
   }
 
-  Widget _words(BuildContext context, MemStep s) {
-    final List<InlineSpan> spans = <InlineSpan>[];
-    for (int ai = s.from; ai <= s.to; ai++) {
-      final AyahProgress p = _c.progressFor(ai);
-      final List<AyahWord> words = widget.ayahs[ai].words;
-      for (int i = 0; i < words.length; i++) {
-        final WordStatus st = p.statuses[i];
-        final bool isCur = ai == _c.ayahIndex && i == p.currentWord && !p.complete;
-        spans.add(WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: WordChip(
-            paper: true,
-            key: isCur ? _curWordKey : null,
-            text: words[i].text,
-            status: st,
-            isCurrent: isCur,
-            hidden: !s.visible && st == WordStatus.pending,
-            showFirstLetter: _c.showFirstLetter,
-            shakeToken: p.shakeTokens[i],
-          ),
-        ));
-      }
-      spans.add(WidgetSpan(alignment: PlaceholderAlignment.middle, child: _Medal(number: widget.ayahs[ai].number, done: p.complete)));
-    }
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Text.rich(TextSpan(children: spans), textDirection: TextDirection.rtl, textAlign: TextAlign.justify),
+  /// One printed page of the mushaf. The ayat of the current step are live words; every other ayah on the page is calm
+  /// (dimmed, and masked while the step is a recall from memory so nothing is given away).
+  Widget _page(BuildContext context, MushafLines mushaf, int page, MemStep s, double fontScale) {
+    final List<MushafLine> lines = mushaf.page(page);
+    final bool hasForeign = lines.any((MushafLine l) => l.segments.any((MushafSegment g) => g.surahId != widget.surah.id));
+    return Consumer(
+      builder: (BuildContext context, WidgetRef ref, Widget? _) {
+        final List<Ayah>? extra = hasForeign ? ref.watch(pageAyahsProvider(page)).value : const <Ayah>[];
+        if (extra == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final Map<int, List<String>> words = <int, List<String>>{};
+        for (final Ayah a in extra) {
+          if (a.surahId != widget.surah.id) {
+            words[a.id] = splitAyahWords(a.text);
+          }
+        }
+        for (final MushafLine l in lines) {
+          for (final MushafSegment g in l.segments) {
+            if (g.surahId == widget.surah.id && g.ayahNumber <= widget.ayahs.length) {
+              words.putIfAbsent(g.ayahId, () => <String>[for (final AyahWord w in widget.ayahs[g.ayahNumber - 1].words) w.text]);
+            }
+          }
+        }
+        bool live(int ayahId) => ayahId ~/ 1000 == widget.surah.id && ayahId % 1000 - 1 >= s.from && ayahId % 1000 - 1 <= s.to;
+        return MushafPageLayout(
+          page: page,
+          fontScale: fontScale,
+          lines: lines,
+          surahName: (int id) => ref.read(allSurahsProvider).value?[id - 1].nameAr ?? '',
+          wordsOf: (int id) => words[id],
+          wordBuilder: (BuildContext context, int ayahId, int i, String text, double fontSize) {
+            if (!live(ayahId)) {
+              return Text(s.visible ? text : maskWord(text), softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: fontSize, height: 1.5, color: MushafPalette.mutedInk));
+            }
+            final int ai = ayahId % 1000 - 1;
+            final AyahProgress p = _c.progressFor(ai);
+            final WordStatus st = p.statuses[i];
+            final bool isCur = ai == _c.ayahIndex && i == p.currentWord && !p.complete;
+            return WordChip(
+              paper: true,
+              fontSize: fontSize,
+              key: isCur ? _curWordKey : null,
+              text: text,
+              status: st,
+              isCurrent: isCur,
+              hidden: !s.visible && st == WordStatus.pending,
+              showFirstLetter: _c.showFirstLetter,
+              shakeToken: p.shakeTokens[i],
+            );
+          },
+          markerBuilder: (BuildContext context, int ayahId, double size) {
+            final int number = ayahId % 1000;
+            if (!live(ayahId)) {
+              return MushafAyahMedallion(number: number, size: size);
+            }
+            final int ai = number - 1;
+            return MushafAyahMedallion(number: number, size: size, current: ai == _c.ayahIndex, done: _c.progressFor(ai).complete);
+          },
+        );
+      },
     );
   }
 }
 
-class _PlanStrip extends StatelessWidget {
-  const _PlanStrip({required this.chunks, required this.current, required this.weak});
+class _NoteData {
+  const _NoteData(this.icon, this.text);
 
-  final List<MemChunk> chunks;
-  final int current;
-  final Set<int> weak;
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: <Widget>[
-          for (int i = 0; i < chunks.length; i++)
-            Container(
-              width: 34,
-              height: 34,
-              margin: const EdgeInsets.only(left: 6),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: i < current ? MushafPalette.correct.withValues(alpha: 0.2) : (i == current ? MushafPalette.greenDeep : MushafPalette.white.withValues(alpha: 0.4)),
-                border: Border.all(color: weak.contains(i) ? MushafPalette.doubt : (i == current ? MushafPalette.gold : MushafPalette.goldDark.withValues(alpha: 0.5)), width: weak.contains(i) ? 2 : 1.3),
-              ),
-              child: Text(toArabicDigits(i + 1), style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, fontWeight: FontWeight.w800, color: i == current ? MushafPalette.goldLight : MushafPalette.ink)),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StepBanner extends StatelessWidget {
-  const _StepBanner({required this.title, required this.sub, required this.hidden});
-
-  final String title;
-  final String sub;
-  final bool hidden;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: <Color>[MushafPalette.greenDeep, MushafPalette.greenMid]),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MushafPalette.gold, width: 1.2),
-      ),
-      child: Row(
-        children: <Widget>[
-          Icon(hidden ? Icons.visibility_off_rounded : Icons.menu_book_rounded, color: MushafPalette.gold, size: 26),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(title, style: const TextStyle(fontFamily: 'Amiri', fontSize: 21, fontWeight: FontWeight.w700, color: MushafPalette.goldLight)),
-                Text(sub, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: MushafPalette.white)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  final IconData icon;
+  final String text;
 }
 
 class _Note extends StatelessWidget {
@@ -434,43 +434,20 @@ class _Note extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
         color: MushafPalette.greenDeep.withValues(alpha: 0.94),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: MushafPalette.gold.withValues(alpha: 0.7)),
       ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(icon, size: 20, color: MushafPalette.gold),
-          const SizedBox(width: 10),
-          Expanded(child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 14, height: 1.5, color: MushafPalette.white))),
+          Icon(icon, size: 18, color: MushafPalette.gold),
+          const SizedBox(width: 8),
+          Flexible(child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, height: 1.4, color: MushafPalette.white))),
         ],
       ),
-    );
-  }
-}
-
-class _Medal extends StatelessWidget {
-  const _Medal({required this.number, required this.done});
-
-  final int number;
-  final bool done;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-      margin: const EdgeInsets.symmetric(horizontal: 5),
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: number > 99 ? BoxShape.rectangle : BoxShape.circle,
-        borderRadius: number > 99 ? BorderRadius.circular(20) : null,
-        border: Border.all(color: MushafPalette.goldDark, width: 1.5),
-        color: done ? MushafPalette.correct.withValues(alpha: 0.16) : MushafPalette.white.withValues(alpha: 0.35),
-      ),
-      child: Text(toArabicDigits(number), style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, fontWeight: FontWeight.w800, color: done ? MushafPalette.correct : MushafPalette.ink, height: 1.1)),
     );
   }
 }
@@ -488,7 +465,7 @@ class _DockButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
+        padding: const EdgeInsets.symmetric(vertical: 11),
         decoration: BoxDecoration(
           gradient: filled ? const LinearGradient(colors: <Color>[MushafPalette.goldLight, MushafPalette.gold]) : null,
           borderRadius: BorderRadius.circular(16),

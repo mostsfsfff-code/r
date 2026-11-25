@@ -1,0 +1,368 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/profile/reader_prefs.dart';
+import '../../core/tajweed/arabic_text.dart';
+import '../../core/theme/mushaf_palette.dart';
+import '../memorize_engine/widgets/mushaf_chrome.dart';
+
+/// Height of the slim top bar (below the status bar) and of the slim bottom bar (above the navigation area). They are
+/// constants shared by every screen that uses the frame, so the page box is the same on the reading and the recitation page.
+const double kReaderTopBar = 48;
+const double kReaderBottomBar = 62;
+
+/// Builds the mushaf pages for the reader's current text size.
+typedef MushafPageBuilder = Widget Function(BuildContext context, double fontScale);
+
+/// One entry of the "more" menu of the top bar.
+class MushafMenuEntry {
+  const MushafMenuEntry({required this.icon, required this.label, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+}
+
+/// The frame shared by the reading page and the recitation page. The mushaf page fills the whole screen; a slim top bar and
+/// a slim bottom bar surround it, and ONE short tap anywhere on the page hides both bars (leaving only the page) or brings
+/// them back. Because both pages use this frame (same bar heights, same text size from the "حجم الخط" button), the page
+/// box is identical and so is the layout of the text in it.
+class MushafReaderFrame extends StatefulWidget {
+  const MushafReaderFrame({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.pageBuilder,
+    required this.bottom,
+    this.onBack,
+    this.actions = const <Widget>[],
+    this.floatingNote,
+  });
+
+  final String title;
+  final String subtitle;
+  final VoidCallback? onBack;
+
+  /// Icons at the left end of the top bar (the text-size button is always added before them).
+  final List<Widget> actions;
+  final MushafPageBuilder pageBuilder;
+
+  /// Content of the bottom bar ([kReaderBottomBar] high, without the system navigation area).
+  final Widget bottom;
+
+  /// A short note (hint, verdict, error) floated over the foot of the page, above the bottom bar when it is shown.
+  final Widget? floatingNote;
+
+  @override
+  State<MushafReaderFrame> createState() => _MushafReaderFrameState();
+}
+
+class _MushafReaderFrameState extends State<MushafReaderFrame> {
+  static const Duration _anim = Duration(milliseconds: 220);
+
+  bool _chrome = true;
+  bool _sizeOpen = false;
+
+  // The largest system insets ever seen: they stay when the status / navigation bars hide, so the page never jumps.
+  double _safeTop = 0;
+  double _safeBottom = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(ReaderPrefs.load());
+  }
+
+  @override
+  void dispose() {
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    super.dispose();
+  }
+
+  void _onPageTap() {
+    if (_sizeOpen) {
+      setState(() => _sizeOpen = false);
+      return;
+    }
+    setState(() => _chrome = !_chrome);
+    unawaited(SystemChrome.setEnabledSystemUIMode(_chrome ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final MediaQueryData mq = MediaQuery.of(context);
+    _safeTop = math.max(_safeTop, mq.padding.top);
+    _safeBottom = math.max(_safeBottom, mq.padding.bottom);
+    final double topPad = _chrome ? _safeTop + kReaderTopBar : _safeTop * 0.6 + 4;
+    final double bottomPad = _chrome ? _safeBottom + kReaderBottomBar : _safeBottom * 0.5 + 4;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: _chrome ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Stack(
+        children: <Widget>[
+          const Positioned.fill(child: MushafPaper(child: SizedBox.expand())),
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: _onPageTap,
+              child: AnimatedPadding(
+                duration: _anim,
+                curve: Curves.easeOutCubic,
+                padding: EdgeInsets.only(top: topPad, bottom: bottomPad),
+                child: ValueListenableBuilder<double>(
+                  valueListenable: ReaderPrefs.fontScale,
+                  builder: (BuildContext context, double scale, Widget? _) => widget.pageBuilder(context, scale),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              ignoring: !_chrome,
+              child: AnimatedSlide(
+                duration: _anim,
+                curve: Curves.easeOutCubic,
+                offset: _chrome ? Offset.zero : const Offset(0, -1),
+                child: AnimatedOpacity(duration: _anim, opacity: _chrome ? 1 : 0, child: _topBar()),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              ignoring: !_chrome,
+              child: AnimatedSlide(
+                duration: _anim,
+                curve: Curves.easeOutCubic,
+                offset: _chrome ? Offset.zero : const Offset(0, 1),
+                child: AnimatedOpacity(duration: _anim, opacity: _chrome ? 1 : 0, child: _bottomBar()),
+              ),
+            ),
+          ),
+          if (_chrome && _sizeOpen)
+            Positioned(
+              top: _safeTop + kReaderTopBar + 6,
+              left: 12,
+              right: 12,
+              child: Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 380), child: const _SizePanel())),
+            ),
+          if (widget.floatingNote != null)
+            Positioned(
+              bottom: (_chrome ? _safeBottom + kReaderBottomBar : _safeBottom * 0.5 + 4) + 4,
+              left: 14,
+              right: 14,
+              child: IgnorePointer(child: Row(mainAxisAlignment: MainAxisAlignment.center, children: <Widget>[Flexible(child: widget.floatingNote!)])),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _topBar() {
+    return Container(
+      height: _safeTop + kReaderTopBar,
+      padding: EdgeInsets.only(top: _safeTop),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.greenDeep, MushafPalette.greenMid]),
+        border: Border(bottom: BorderSide(color: MushafPalette.gold.withValues(alpha: 0.85), width: 1)),
+      ),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Row(
+          children: <Widget>[
+            if (widget.onBack != null) MushafBarAction(icon: Icons.arrow_forward_rounded, tooltip: 'رجوع', color: MushafPalette.white, onPressed: widget.onBack!) else const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('سورة ${widget.title}', maxLines: 1, style: const TextStyle(fontFamily: 'Amiri', fontSize: 20, height: 1.15, fontWeight: FontWeight.w700, color: MushafPalette.goldLight)),
+                  ),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(widget.subtitle, maxLines: 1, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 11.5, height: 1.2, fontWeight: FontWeight.w600, color: MushafPalette.gold)),
+                  ),
+                ],
+              ),
+            ),
+            MushafBarAction(
+              icon: Icons.text_fields_rounded,
+              tooltip: 'حجم الخط',
+              active: _sizeOpen,
+              onPressed: () => setState(() => _sizeOpen = !_sizeOpen),
+            ),
+            ...widget.actions,
+            const SizedBox(width: 4),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _bottomBar() {
+    return Container(
+      height: _safeBottom + kReaderBottomBar,
+      padding: EdgeInsets.fromLTRB(10, 0, 10, _safeBottom),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.greenMid, MushafPalette.greenDeep]),
+        border: Border(top: BorderSide(color: MushafPalette.gold.withValues(alpha: 0.85), width: 1)),
+      ),
+      child: widget.bottom,
+    );
+  }
+}
+
+/// A compact icon of the top bar (38 x 40, 22 dp icon).
+class MushafBarAction extends StatelessWidget {
+  const MushafBarAction({super.key, required this.icon, required this.tooltip, required this.onPressed, this.color = MushafPalette.gold, this.active = false});
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final Color color;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 38, height: 40),
+      visualDensity: VisualDensity.compact,
+      style: active ? IconButton.styleFrom(backgroundColor: MushafPalette.gold.withValues(alpha: 0.22)) : null,
+      icon: Icon(icon, color: color, size: 22),
+    );
+  }
+}
+
+/// The "more" icon (three dots) that gathers the rarely used tools of the top bar in one small menu.
+class MushafBarMenu extends StatelessWidget {
+  const MushafBarMenu({super.key, required this.entries});
+
+  final List<MushafMenuEntry> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<int>(
+      tooltip: 'المزيد',
+      padding: EdgeInsets.zero,
+      color: MushafPalette.paperTop,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: MushafPalette.goldDark)),
+      icon: const Icon(Icons.more_vert_rounded, color: MushafPalette.gold, size: 22),
+      constraints: const BoxConstraints(minWidth: 190),
+      onSelected: (int i) => entries[i].onTap(),
+      itemBuilder: (BuildContext context) => <PopupMenuEntry<int>>[
+        for (int i = 0; i < entries.length; i++)
+          PopupMenuItem<int>(
+            value: i,
+            height: 44,
+            child: Row(
+              children: <Widget>[
+                Icon(entries[i].icon, size: 20, color: MushafPalette.greenMid),
+                const SizedBox(width: 12),
+                Expanded(child: Text(entries[i].label, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 14.5, fontWeight: FontWeight.w700, color: MushafPalette.ink))),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Floating text-size control: smaller / larger buttons, a slider and the current percentage. The page behind it changes as
+/// the slider moves; the choice is saved and used by both the reading page and the recitation page.
+class _SizePanel extends StatelessWidget {
+  const _SizePanel();
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: MushafPalette.paperTop,
+      elevation: 8,
+      shadowColor: MushafPalette.shade,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: MushafPalette.goldDark, width: 1.2)),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
+          child: ValueListenableBuilder<double>(
+            valueListenable: ReaderPrefs.fontScale,
+            builder: (BuildContext context, double v, Widget? _) {
+              return Row(
+                children: <Widget>[
+                  _StepButton(label: 'أ', size: 15, tooltip: 'تصغير', onTap: () => _bump(-ReaderPrefs.step)),
+                  Expanded(
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 3,
+                        activeTrackColor: MushafPalette.greenMid,
+                        inactiveTrackColor: MushafPalette.goldDark.withValues(alpha: 0.35),
+                        thumbColor: MushafPalette.greenDeep,
+                        overlayColor: MushafPalette.greenMid.withValues(alpha: 0.15),
+                        tickMarkShape: SliderTickMarkShape.noTickMark,
+                      ),
+                      child: Slider(
+                        value: v,
+                        min: ReaderPrefs.minScale,
+                        max: ReaderPrefs.maxScale,
+                        divisions: ((ReaderPrefs.maxScale - ReaderPrefs.minScale) / ReaderPrefs.step).round(),
+                        onChanged: ReaderPrefs.set,
+                        onChangeEnd: (double _) => unawaited(ReaderPrefs.save()),
+                      ),
+                    ),
+                  ),
+                  _StepButton(label: 'أ', size: 24, tooltip: 'تكبير', onTap: () => _bump(ReaderPrefs.step)),
+                  SizedBox(
+                    width: 46,
+                    child: Text('${toArabicDigits((v * 100).round())}٪', textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 13, fontWeight: FontWeight.w800, color: MushafPalette.greenDeep)),
+                  ),
+                  IconButton(
+                    tooltip: 'الحجم الافتراضي',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+                    onPressed: v == 1.0 ? null : () => _bump(1.0 - v),
+                    icon: const Icon(Icons.restart_alt_rounded, size: 20, color: MushafPalette.goldDark),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  static void _bump(double delta) {
+    ReaderPrefs.set(ReaderPrefs.fontScale.value + delta);
+    unawaited(ReaderPrefs.save());
+  }
+}
+
+class _StepButton extends StatelessWidget {
+  const _StepButton({required this.label, required this.size, required this.tooltip, required this.onTap});
+
+  final String label;
+  final double size;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onTap,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 38, height: 40),
+      icon: Text(label, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: size, height: 1.1, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
+    );
+  }
+}

@@ -21,6 +21,7 @@ import 'widgets/mushaf_chrome.dart';
 import 'widgets/recitation_widgets.dart';
 import '../mistakes/mistake_log_screen.dart';
 import '../mushaf/mushaf_page_layout.dart';
+import '../mushaf/mushaf_reader_frame.dart';
 import '../mistakes/mistakes_here.dart';
 
 /// Shared screen for the two modes:
@@ -111,88 +112,75 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
         final bool untouched = !c.listening && !c.ayahComplete && c.statuses.every((WordStatus st) => st == WordStatus.pending);
         _follow(c, pages);
 
+        final _Note? note = _noteFor(c, memorize, hasIssues, untouched);
         return Scaffold(
           backgroundColor: MushafPalette.paperBottom,
-          body: Column(
-            children: <Widget>[
-              MushafHeader(
-                surahName: widget.surah.nameAr,
-                subtitle: 'الآية ${toArabicDigits(c.currentAyah.number)} من ${toArabicDigits(c.ayahs.length)}${pageText(ref, widget.surah.id, c.currentAyah.number)}',
-                onBack: () => Navigator.of(context).maybePop(),
-                actions: <Widget>[
+          body: MushafReaderFrame(
+            title: widget.surah.nameAr,
+            subtitle: 'الآية ${toArabicDigits(c.currentAyah.number)} من ${toArabicDigits(c.ayahs.length)}${pageText(ref, widget.surah.id, c.currentAyah.number)}',
+            onBack: () => Navigator.of(context).maybePop(),
+            actions: <Widget>[
+              MushafBarAction(icon: Icons.replay_rounded, tooltip: 'إعادة الآية', onPressed: c.restartAyah),
+              MushafBarMenu(
+                entries: <MushafMenuEntry>[
                   if (memorize)
-                    MushafHeaderAction(
+                    MushafMenuEntry(
                       icon: c.showFirstLetter ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded,
-                      tooltip: c.showFirstLetter ? 'إخفاء أول حرف' : 'إظهار أول حرف تلميحًا',
-                      onPressed: c.toggleFirstLetter,
+                      label: c.showFirstLetter ? 'إخفاء أول حرف' : 'إظهار أول حرف تلميحًا',
+                      onTap: c.toggleFirstLetter,
                     ),
-                  MushafHeaderAction(icon: Icons.tune_rounded, tooltip: 'إعدادات التلاوة', onPressed: () => showRecitationSettings(context, c)),
-                  MushafHeaderAction(icon: Icons.replay_rounded, tooltip: 'إعادة الآية', onPressed: c.restartAyah),
-                  MushafHeaderAction(
+                  MushafMenuEntry(icon: Icons.tune_rounded, label: 'إعدادات التلاوة', onTap: () => showRecitationSettings(context, c)),
+                  MushafMenuEntry(
                     icon: Icons.history_rounded,
-                    tooltip: 'أخطائي هنا',
-                    onPressed: () => showMistakesHere(
+                    label: 'أخطائي هنا',
+                    onTap: () => showMistakesHere(
                       context,
                       ref,
                       ayahIds: <int>{c.currentAyah.id},
                       title: 'الآية ${toArabicDigits(c.currentAyah.number)} من سورة ${widget.surah.nameAr}',
                     ),
                   ),
-                  MushafHeaderAction(icon: Icons.fact_check_outlined, tooltip: 'سجل أخطائي', onPressed: () => openMistakeLog(context)),
-                  MushafHeaderAction(icon: Icons.verified_outlined, tooltip: 'عن دقة التصحيح', onPressed: () => showAccuracySheet(context)),
+                  MushafMenuEntry(icon: Icons.fact_check_outlined, label: 'سجل أخطائي', onTap: () => openMistakeLog(context)),
+                  MushafMenuEntry(icon: Icons.verified_outlined, label: 'عن دقة التصحيح', onTap: () => showAccuracySheet(context)),
                 ],
               ),
-              Expanded(
-                child: MushafPaper(
-                  child: Column(
-                    children: <Widget>[
-                      Expanded(
-                        child: PageView.builder(
-                          controller: _pager,
-                          itemCount: _lastPage - _firstPage + 1,
-                          onPageChanged: (int i) => _shownPage = _firstPage + i,
-                          itemBuilder: (BuildContext context, int i) => _page(context, c, mushaf, _firstPage + i, memorize),
-                        ),
-                      ),
-                      AnimatedSize(
-                        duration: const Duration(milliseconds: 180),
-                        alignment: Alignment.topCenter,
-                        child: _statusArea(c, memorize, hasIssues, untouched),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              MushafDock(controller: c),
             ],
+            pageBuilder: (BuildContext context, double fontScale) => PageView.builder(
+              controller: _pager,
+              itemCount: _lastPage - _firstPage + 1,
+              onPageChanged: (int i) => _shownPage = _firstPage + i,
+              itemBuilder: (BuildContext context, int i) => _page(context, c, mushaf, _firstPage + i, memorize, fontScale),
+            ),
+            bottom: MushafMiniDock(controller: c),
+            // The hint / verdict / error line floats over the foot of the page (where the page number sits): the page is never resized.
+            floatingNote: note == null ? null : _StatusBanner(icon: note.icon, message: note.text),
           ),
         );
       },
     );
   }
 
-  /// The notes under the page (no overlay: the page above is resized, so no printed line is ever covered).
-  Widget _statusArea(RecitationSessionController c, bool memorize, bool hasIssues, bool untouched) {
-    final List<Widget> items = <Widget>[
-      if (!c.engineAvailable) const _NoModelBanner(),
-      if (c.errorMessage != null || c.liveHint != null)
-        _StatusBanner(icon: Icons.info_outline_rounded, message: c.errorMessage ?? c.liveHint!)
-      else if (hasIssues)
-        const _StatusBanner(icon: Icons.touch_app_rounded, message: 'اضغط على أي كلمة ملوّنة أو مظلّلة لمعرفة السبب')
-      else if (untouched)
-        _StatusBanner(
-          icon: Icons.mic_none_rounded,
-          message: memorize ? 'الكلمات مخفية: اقرأها من حفظك لتنكشف. المس رقم آية لتبدأ منها، واضغط عليه مطوّلًا لتنتهي عندها.' : 'اقرأ بصوتك وستتلوّن الكلمات. المس رقم آية لتبدأ منها، واضغط عليه مطوّلًا لتنتهي عندها.',
-        ),
-      if (c.surahComplete)
-        const _CompletionNote(text: 'أتممت السورة، بارك الله فيك')
-      else if (c.rangeComplete)
-        const _CompletionNote(text: 'أتممت المقطع الذي اخترته'),
-    ];
-    if (items.isEmpty) {
-      return const SizedBox(width: double.infinity);
+  /// The single short line floated over the foot of the page.
+  _Note? _noteFor(RecitationSessionController c, bool memorize, bool hasIssues, bool untouched) {
+    if (c.errorMessage != null || c.liveHint != null) {
+      return _Note(Icons.info_outline_rounded, c.errorMessage ?? c.liveHint!);
     }
-    return Padding(padding: const EdgeInsets.fromLTRB(12, 4, 12, 8), child: Column(mainAxisSize: MainAxisSize.min, children: items));
+    if (c.surahComplete) {
+      return const _Note(Icons.check_circle_rounded, 'أتممت السورة، بارك الله فيك');
+    }
+    if (c.rangeComplete) {
+      return const _Note(Icons.check_circle_rounded, 'أتممت المقطع الذي اخترته');
+    }
+    if (!c.engineAvailable) {
+      return const _Note(Icons.mic_off_rounded, 'التصحيح الصوتي غير متاح الآن، يمكنك تصفح المصحف فقط');
+    }
+    if (hasIssues && !c.listening) {
+      return const _Note(Icons.touch_app_rounded, 'اضغط على أي كلمة ملوّنة أو مظلّلة لمعرفة السبب');
+    }
+    if (untouched) {
+      return _Note(Icons.mic_none_rounded, memorize ? 'الكلمات مخفية: اقرأها من حفظك لتنكشف • المس رقم آية لتبدأ منها' : 'اقرأ بصوتك وستتلوّن الكلمات • المس رقم آية لتبدأ منها');
+    }
+    return null;
   }
 
   /// " • صفحة ٢٠٢" for the ayah on screen, from the Madinah mushaf page map (empty until it has loaded).
@@ -247,7 +235,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
 
   /// One printed page of the mushaf. Ayat of this surah are live words (colours, taps); ayat of a neighbouring surah that
   /// share the printed page are shown dimmed, as in the book.
-  Widget _page(BuildContext context, RecitationSessionController c, MushafLines mushaf, int page, bool memorize) {
+  Widget _page(BuildContext context, RecitationSessionController c, MushafLines mushaf, int page, bool memorize, double fontScale) {
     final List<MushafLine> lines = mushaf.page(page);
     final bool hasForeign = lines.any((MushafLine l) => l.segments.any((MushafSegment s) => s.surahId != widget.surah.id));
     return Consumer(
@@ -271,6 +259,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
         }
         return MushafPageLayout(
           page: page,
+          fontScale: fontScale,
           lines: lines,
           surahName: (int id) => ref.read(allSurahsProvider).value?[id - 1].nameAr ?? '',
           wordsOf: (int id) => words[id],
@@ -393,7 +382,15 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
   }
 }
 
-/// Slim, non-intrusive pill above the mic dock (noise gate / early stop / verdict notes).
+/// A short line of the dock: icon + text.
+class _Note {
+  const _Note(this.icon, this.text);
+
+  final IconData icon;
+  final String text;
+}
+
+/// Slim pill floated over the foot of the page.
 class _StatusBanner extends StatelessWidget {
   const _StatusBanner({required this.icon, required this.message});
 
@@ -403,67 +400,26 @@ class _StatusBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: MushafPalette.greenDeep.withValues(alpha: 0.92),
+        color: MushafPalette.greenDeep.withValues(alpha: 0.94),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: MushafPalette.gold.withValues(alpha: 0.7)),
       ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(icon, size: 20, color: MushafPalette.gold),
-          const SizedBox(width: 10),
-          Expanded(
+          Icon(icon, size: 18, color: MushafPalette.gold),
+          const SizedBox(width: 8),
+          Flexible(
             child: Text(
               message,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, height: 1.5, color: MushafPalette.white),
+              style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, height: 1.4, color: MushafPalette.white),
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _CompletionNote extends StatelessWidget {
-  const _CompletionNote({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: <Widget>[
-        const SizedBox(height: 10),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            const Icon(Icons.check_circle_rounded, color: MushafPalette.correct, size: 22),
-            const SizedBox(width: 8),
-            Text(
-              text,
-              style: const TextStyle(fontFamily: 'Tajawal', fontSize: 16, fontWeight: FontWeight.w700, color: MushafPalette.correct),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _NoModelBanner extends StatelessWidget {
-  const _NoModelBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.only(bottom: 12),
-      child: _StatusBanner(
-        icon: Icons.mic_off_rounded,
-        message: 'التصحيح الصوتي غير متاح الآن. يمكنك تصفح المصحف والإحصائيات فقط.',
       ),
     );
   }

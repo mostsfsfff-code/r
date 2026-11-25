@@ -219,18 +219,69 @@ class MushafDock extends StatelessWidget {
   }
 }
 
+/// The slim dock content of the reader frame (no curved frame, no extra padding): status pill, wave, the gold mic, wave and
+/// the listening pill, in one row. The frame (MushafReaderFrame) draws the emerald bar around it and floats the notes.
+class MushafMiniDock extends StatelessWidget {
+  const MushafMiniDock({super.key, required this.controller});
+
+  final RecitationSessionController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final RecitationSessionController c = controller;
+    final bool processing = c.busy && !c.listening;
+    final double? snr = (c.livePerf['snrDb'] as num?)?.toDouble();
+    Color? dot;
+    if (c.listening && snr != null) {
+      dot = snr >= 18 ? MushafPalette.correct : (snr >= 8 ? MushafPalette.doubt : MushafPalette.wrong);
+    }
+    final List<double> idle = List<double>.filled(9, 0.14);
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Row(
+        children: <Widget>[
+          _Pill(
+            compact: true,
+            icon: c.engineAvailable ? Icons.check_circle_rounded : Icons.mic_off_rounded,
+            iconColor: c.engineAvailable ? MushafPalette.okGlow : MushafPalette.doubt,
+            label: !c.engineAvailable ? 'الرصد غير متاح' : (c.hadrEnabled ? 'الرصد • حدر' : 'الرصد نشط'),
+          ),
+          Expanded(child: SizedBox(height: 24, child: LiveWaveform(levels: c.listening ? c.levels : idle, color: MushafPalette.gold))),
+          MicPulseButton(
+            listening: c.listening,
+            enabled: !c.busy,
+            busy: processing,
+            dotColor: dot,
+            onPressed: c.toggleListening,
+            tooltip: c.listening ? 'إيقاف' : 'ابدأ الاستماع',
+            size: 54,
+          ),
+          Expanded(child: SizedBox(height: 24, child: LiveWaveform(levels: c.listening ? c.levels.reversed.toList() : idle, color: MushafPalette.gold))),
+          _Pill(
+            compact: true,
+            icon: c.listening ? Icons.equalizer_rounded : (processing ? Icons.hourglass_top_rounded : Icons.touch_app_rounded),
+            iconColor: MushafPalette.gold,
+            label: processing ? 'لحظة…' : (c.listening ? 'يستمع الآن' : 'اضغط للبدء'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _Pill extends StatelessWidget {
-  const _Pill({required this.icon, required this.iconColor, required this.label});
+  const _Pill({required this.icon, required this.iconColor, required this.label, this.compact = false});
 
   final IconData icon;
   final Color iconColor;
   final String label;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      constraints: const BoxConstraints(maxWidth: 118),
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
+      constraints: BoxConstraints(maxWidth: compact ? 104 : 118),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 9, vertical: compact ? 6 : 9),
       decoration: BoxDecoration(
         color: MushafPalette.shade.withValues(alpha: 0.22),
         borderRadius: BorderRadius.circular(30),
@@ -240,9 +291,9 @@ class _Pill extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         textDirection: TextDirection.rtl,
         children: <Widget>[
-          Icon(icon, color: iconColor, size: 19),
+          Icon(icon, color: iconColor, size: compact ? 16 : 19),
           const SizedBox(width: 5),
-          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: MushafPalette.white, fontWeight: FontWeight.w600))),
+          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Tajawal', fontSize: compact ? 11.5 : 12.5, color: MushafPalette.white, fontWeight: FontWeight.w600))),
         ],
       ),
     );
