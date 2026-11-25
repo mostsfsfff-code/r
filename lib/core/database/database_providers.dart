@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../features/mushaf/ayah_search.dart';
+import '../data/mushaf_pages.dart';
 import 'models.dart';
 import 'rafiq_database.dart';
 
@@ -40,4 +42,18 @@ final surahTextsProvider = FutureProvider.autoDispose.family<List<Ayah>, int>((r
 final allSurahsProvider = FutureProvider<List<Surah>>((ref) async {
   final RafiqDatabase db = await ref.watch(databaseProvider.future);
   return db.getSurahs();
+});
+
+final mushafPagesProvider = FutureProvider<MushafPages>((ref) => MushafPages.load());
+
+final pageAyahsProvider = FutureProvider.autoDispose.family<List<Ayah>, int>((ref, int page) async {
+  final RafiqDatabase db = await ref.watch(databaseProvider.future);
+  final MushafPages pages = await ref.watch(mushafPagesProvider.future);
+  return db.getAyahRange(pages.startId(page), pages.endIdExclusive(page));
+});
+
+/// Normalised text of all 6 236 ayat, built once (about 2 MB of strings) and kept for the session.
+final ayahSearchIndexProvider = FutureProvider<AyahSearchIndex>((ref) async {
+  final RafiqDatabase db = await ref.watch(databaseProvider.future);
+  return AyahSearchIndex(await db.getAllAyahTexts());
 });

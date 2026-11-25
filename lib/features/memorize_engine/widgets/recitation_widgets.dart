@@ -6,6 +6,7 @@ import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/rafiq_colors.dart';
 import '../../../core/tajweed/arabic_text.dart';
 import '../recitation_session_controller.dart';
+import '../../../core/theme/mushaf_palette.dart';
 
 /// Shakes its child whenever [shakeToken] changes.
 class ShakeWidget extends StatefulWidget {
@@ -65,7 +66,11 @@ class WordChip extends StatelessWidget {
     required this.showFirstLetter,
     required this.shakeToken,
     this.onTap,
+    this.paper = false,
   });
+
+  /// Parchment page: ink on paper, with colours picked for contrast there.
+  final bool paper;
 
   /// Opens the explanation of what is wrong; null for words that have nothing to explain.
   final VoidCallback? onTap;
@@ -80,21 +85,21 @@ class WordChip extends StatelessWidget {
   Widget build(BuildContext context) {
     // The WORD ITSELF takes the colour: green = read right, red = wrong, amber = doubtful. No background, no underline,
     // no marker on top of it. The word being read is brighter; unread words stay calm.
-    Color color = RafiqColors.wordUnreadText;
+    Color color = paper ? MushafPalette.ink : RafiqColors.wordUnreadText;
     switch (status) {
       case WordStatus.correct:
-        color = RafiqColors.wordCorrectText;
+        color = paper ? MushafPalette.correct : RafiqColors.wordCorrectText;
         break;
       case WordStatus.warning:
       case WordStatus.uncertain:
-        color = RafiqColors.wordUncertainText;
+        color = paper ? MushafPalette.doubt : RafiqColors.wordUncertainText;
         break;
       case WordStatus.incorrect:
-        color = RafiqColors.wordErrorText;
+        color = paper ? MushafPalette.wrong : RafiqColors.wordErrorText;
         break;
       case WordStatus.pending:
         if (isCurrent) {
-          color = RafiqColors.goldLight;
+          color = paper ? MushafPalette.current : RafiqColors.goldLight;
         }
         break;
     }
@@ -128,8 +133,8 @@ class WordChip extends StatelessWidget {
               curve: Curves.easeOutCubic,
               style: TextStyle(
                 fontFamily: 'AmiriQuran',
-                fontSize: hidden ? 30 : 33,
-                height: 1.95,
+                fontSize: paper ? 29 : (hidden ? 30 : 33),
+                height: paper ? 2.0 : 1.95,
                 color: color,
               ),
               child: Text(display),

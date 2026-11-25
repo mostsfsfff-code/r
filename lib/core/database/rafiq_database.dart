@@ -179,6 +179,31 @@ CREATE TABLE tajweed_mistakes (
     await batch.commit(noResult: true);
   }
 
+  /// The ayat of one mushaf page: ids in [fromId, toId) (id = surah * 1000 + ayah, so id order is reading order).
+  Future<List<Ayah>> getAyahRange(int fromId, int toId) async {
+    final Database db = _requireDb();
+    final List<Map<String, Object?>> rows = await db.query(
+      'ayahs',
+      where: 'id >= ? AND id < ?',
+      whereArgs: <Object?>[fromId, toId],
+      orderBy: 'id ASC',
+    );
+    return <Ayah>[
+      for (final Map<String, Object?> r in rows)
+        Ayah(id: r['id'] as int, surahId: r['surah_id'] as int, number: r['ayah_number'] as int, text: r['text'] as String, words: const <AyahWord>[]),
+    ];
+  }
+
+  /// Every ayah (text only), for the full-text search index.
+  Future<List<Ayah>> getAllAyahTexts() async {
+    final Database db = _requireDb();
+    final List<Map<String, Object?>> rows = await db.query('ayahs', orderBy: 'id ASC');
+    return <Ayah>[
+      for (final Map<String, Object?> r in rows)
+        Ayah(id: r['id'] as int, surahId: r['surah_id'] as int, number: r['ayah_number'] as int, text: r['text'] as String, words: const <AyahWord>[]),
+    ];
+  }
+
   /// Ayah texts only (no words): what the reader shows. Cheap for every surah.
   Future<List<Ayah>> getAyahTexts(int surahId) async {
     final Database db = _requireDb();

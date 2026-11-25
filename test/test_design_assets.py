@@ -10,7 +10,7 @@ class Design(unittest.TestCase):
         for f in ("Tajawal-OFL.txt", "AmiriQuran-OFL.txt", "Amiri-OFL.txt"):
             self.assertIn("SIL OPEN FONT LICENSE", open(os.path.join(ROOT, "assets/fonts", f), encoding="utf-8", errors="ignore").read().upper())
     def test_screens_use_theme_widgets(self):
-        for rel, needle in (("lib/features/mushaf/surah_index_screen.dart", "RafiqBackground"),
-                            ("lib/features/memorize_engine/recitation_screen.dart", "MicPulseButton"),
+        for rel, needle in (("lib/features/mushaf/surah_index_screen.dart", "MushafPaper"),
+                            ("lib/features/memorize_engine/widgets/mushaf_chrome.dart", "MicPulseButton"),
                             ("lib/features/welcome/welcome_screen.dart", "BreathingGlow")):
             self.assertIn(needle, open(os.path.join(ROOT, rel), encoding="utf-8").read())

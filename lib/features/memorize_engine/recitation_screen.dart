@@ -5,6 +5,7 @@ import '../../core/audio_engine/audio_capture_service.dart';
 import '../../core/audio_engine/engine_providers.dart';
 import '../../core/audio_engine/evaluation_mode.dart';
 import '../../core/database/database_providers.dart';
+import '../../core/data/mushaf_pages.dart';
 import '../../core/database/models.dart';
 import '../../core/database/rafiq_database.dart';
 import '../../core/tajweed/arabic_text.dart';
@@ -17,6 +18,8 @@ import '../../core/theme/rafiq_typography.dart';
 import 'recitation_session_controller.dart';
 import 'word_issue.dart';
 import 'widgets/accuracy_sheet.dart';
+import '../../core/theme/mushaf_palette.dart';
+import 'widgets/mushaf_chrome.dart';
 import 'widgets/recitation_widgets.dart';
 
 /// Shared screen for the two modes:
@@ -96,89 +99,79 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
         final int groups = (c.ayahs.length + _groupSize - 1) ~/ _groupSize;
 
         return Scaffold(
-          appBar: AppBar(
-            centerTitle: true,
-            title: _TitlePill(
-              surah: widget.surah.nameAr,
-              ayah: toArabicDigits(c.currentAyah.number),
-              subtitle: memorize ? 'لنحفظ معاً' : 'تلاوة وتصحيح',
-            ),
-            actions: <Widget>[
-              if (memorize)
-                IconButton(
-                  tooltip: c.showFirstLetter ? 'إخفاء أول حرف' : 'إظهار أول حرف تلميحًا',
-                  onPressed: c.toggleFirstLetter,
-                  color: RafiqColors.goldPrimary,
-                  icon: Icon(c.showFirstLetter ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded),
-                ),
-              IconButton(
-                tooltip: 'إعادة الآية',
-                onPressed: c.restartAyah,
-                color: RafiqColors.goldPrimary,
-                icon: const Icon(Icons.replay_rounded),
-              ),
-              IconButton(
-                tooltip: 'عن دقة التصحيح',
-                onPressed: () => showAccuracySheet(context),
-                color: RafiqColors.goldPrimary,
-                icon: const Icon(Icons.verified_outlined),
-              ),
-            ],
-          ),
-          body: RafiqBackground(
-            child: SafeArea(
-              child: Column(
-                children: <Widget>[
-                  _SurahProgress(controller: c),
-                  _TajweedToggle(controller: c),
-                  _HadrToggle(controller: c),
-                  if (!c.engineAvailable) const Padding(padding: EdgeInsets.fromLTRB(16, 8, 16, 0), child: _NoModelBanner()),
-                  if (hasIssues)
-                    const _Hint('اضغط على أي كلمة ملوّنة لمعرفة السبب')
-                  else if (untouched)
-                    _Hint(memorize
-                        ? 'الكلمات مخفية: اقرأها من حفظك لتنكشف. المس رقم أي آية لتبدأ منها.'
-                        : 'اقرأ بصوتك وستتلوّن الكلمات. المس رقم أي آية لتبدأ منها.'),
-                  Expanded(
-                    child: Container(
-                      margin: const EdgeInsets.fromLTRB(4, 2, 4, 4), // wide stage: the text gets the screen
-                      decoration: BoxDecoration(
-                        color: RafiqColors.surfaceStage,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: RafiqColors.goldFrame),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(20),
-                        child: ListView.builder(
-                          controller: _scroll,
-                          padding: const EdgeInsets.fromLTRB(6, 8, 6, 28),
-                          itemCount: groups + 2,
-                          itemBuilder: (BuildContext context, int index) {
-                            if (index == 0) {
-                              return _SurahHeader(name: widget.surah.nameAr);
-                            }
-                            if (index == groups + 1) {
-                              return c.surahComplete
-                                  ? const Padding(
-                                      padding: EdgeInsets.only(top: 12),
-                                      child: _CompletionNote(text: 'أتممت السورة، بارك الله فيك'),
-                                    )
-                                  : const SizedBox(height: 8);
-                            }
-                            return _group(context, c, index - 1, memorize);
-                          },
-                        ),
-                      ),
+          backgroundColor: MushafPalette.paperBottom,
+          body: Column(
+            children: <Widget>[
+              MushafHeader(
+                surahName: widget.surah.nameAr,
+                subtitle: 'الآية ${toArabicDigits(c.currentAyah.number)} من ${toArabicDigits(c.ayahs.length)}${pageText(ref, widget.surah.id, c.currentAyah.number)}',
+                onBack: () => Navigator.of(context).maybePop(),
+                actions: <Widget>[
+                  if (memorize)
+                    MushafHeaderAction(
+                      icon: c.showFirstLetter ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded,
+                      tooltip: c.showFirstLetter ? 'إخفاء أول حرف' : 'إظهار أول حرف تلميحًا',
+                      onPressed: c.toggleFirstLetter,
                     ),
-                  ),
-                  _MicDock(controller: c),
+                  MushafHeaderAction(icon: Icons.tune_rounded, tooltip: 'إعدادات التلاوة', onPressed: () => showRecitationSettings(context, c)),
+                  MushafHeaderAction(icon: Icons.replay_rounded, tooltip: 'إعادة الآية', onPressed: c.restartAyah),
+                  MushafHeaderAction(icon: Icons.verified_outlined, tooltip: 'عن دقة التصحيح', onPressed: () => showAccuracySheet(context)),
                 ],
               ),
-            ),
+              Expanded(
+                child: MushafPaper(
+                  child: Stack(
+                    children: <Widget>[
+                      ListView.builder(
+                        controller: _scroll,
+                        padding: const EdgeInsets.fromLTRB(10, 0, 10, 34),
+                        itemCount: groups + 2,
+                        itemBuilder: (BuildContext context, int index) {
+                          if (index == 0) {
+                            return MushafPageHeader(surahName: widget.surah.nameAr, showBasmala: widget.surah.id != 1 && widget.surah.id != 9);
+                          }
+                          if (index == groups + 1) {
+                            return c.surahComplete
+                                ? const Padding(padding: EdgeInsets.only(top: 12), child: _CompletionNote(text: 'أتممت السورة، بارك الله فيك'))
+                                : const SizedBox(height: 8);
+                          }
+                          return _group(context, c, index - 1, memorize);
+                        },
+                      ),
+                      Positioned(
+                        left: 12,
+                        right: 12,
+                        bottom: 6,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            if (!c.engineAvailable) const _NoModelBanner(),
+                            if (c.errorMessage != null || c.liveHint != null) _StatusBanner(icon: Icons.info_outline_rounded, message: c.errorMessage ?? c.liveHint!)
+                            else if (hasIssues) const _StatusBanner(icon: Icons.touch_app_rounded, message: 'اضغط على أي كلمة ملوّنة لمعرفة السبب')
+                            else if (untouched)
+                              _StatusBanner(
+                                icon: Icons.mic_none_rounded,
+                                message: memorize ? 'الكلمات مخفية: اقرأها من حفظك لتنكشف. المس رقم أي آية لتبدأ منها.' : 'اقرأ بصوتك وستتلوّن الكلمات. المس رقم أي آية لتبدأ منها.',
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              MushafDock(controller: c),
+            ],
           ),
         );
       },
     );
+  }
+
+  /// " • صفحة ٢٠٢" for the ayah on screen, from the Madinah mushaf page map (empty until it has loaded).
+  String pageText(WidgetRef ref, int surah, int ayah) {
+    final MushafPages? pages = ref.watch(mushafPagesProvider).value;
+    return pages == null ? '' : ' • صفحة ${toArabicDigits(pages.pageOf(surah, ayah))}';
   }
 
   /// Keeps the word being recited on screen (and jumps across the surah when the ayah changes).
@@ -239,6 +232,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
         spans.add(WidgetSpan(
           alignment: PlaceholderAlignment.middle,
           child: WordChip(
+            paper: true,
             key: isCur ? _curWordKey : null,
             text: words[i].text,
             status: st,
@@ -340,178 +334,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
   }
 }
 
-/// Surah & ayah badge framed as an ornamental gold pill.
-class _TitlePill extends StatelessWidget {
-  const _TitlePill({required this.surah, required this.ayah, required this.subtitle});
-
-  final String surah;
-  final String ayah;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-          decoration: BoxDecoration(
-            color: RafiqColors.surfaceCard,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: RafiqColors.goldHairlineStrong),
-          ),
-          child: Text(
-            '$surah • آية $ayah',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: RafiqText.surahTitle.copyWith(fontSize: 17),
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(subtitle, style: RafiqText.caption.copyWith(fontSize: 11.5)),
-      ],
-    );
-  }
-}
-
-/// The user's checkbox: tajweed rules are judged only while it is ticked.
-class _TajweedToggle extends StatelessWidget {
-  const _TajweedToggle({required this.controller});
-
-  final RecitationSessionController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final bool on = controller.tajweedEnabled;
-    return InkWell(
-      onTap: () => controller.setTajweedEnabled(!on),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-        child: Row(
-          children: <Widget>[
-            Checkbox(
-              value: on,
-              onChanged: (bool? v) => controller.setTajweedEnabled(v ?? false),
-              activeColor: RafiqColors.goldPrimary,
-              visualDensity: VisualDensity.compact,
-            ),
-            Expanded(
-              child: Text(
-                on ? 'رصد أحكام التجويد: مفعّل' : 'رصد أحكام التجويد: متوقف (الحروف والحركات فقط)',
-                style: RafiqText.secondary.copyWith(fontSize: 13),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The user's checkbox "حدر": ticked = fast-recitation path (letters and whole words only).
-class _HadrToggle extends StatelessWidget {
-  const _HadrToggle({required this.controller});
-
-  final RecitationSessionController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final bool on = controller.hadrEnabled;
-    return InkWell(
-      onTap: () => controller.setHadrEnabled(!on),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-        child: Row(
-          children: <Widget>[
-            Checkbox(
-              value: on,
-              onChanged: (bool? v) => controller.setHadrEnabled(v ?? false),
-              activeColor: RafiqColors.goldPrimary,
-              visualDensity: VisualDensity.compact,
-            ),
-            Expanded(
-              child: Text(
-                on ? 'حدر: مفعّل (تُرصد الحروف والكلمات فقط)' : 'حدر',
-                style: RafiqText.secondary.copyWith(fontSize: 13),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Hint extends StatelessWidget {
-  const _Hint(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(text, textAlign: TextAlign.center, style: RafiqText.caption.copyWith(fontSize: 14)),
-    );
-  }
-}
-
-/// Slim progress line: which ayah of the surah, plus previous / next.
-class _SurahProgress extends StatelessWidget {
-  const _SurahProgress({required this.controller});
-
-  final RecitationSessionController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final int total = controller.ayahs.length;
-    final int number = controller.currentAyah.number;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-      child: Row(
-        children: <Widget>[
-          Text('${toArabicDigits(number)} / ${toArabicDigits(total)}', style: RafiqText.caption),
-          const SizedBox(width: 12),
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(2),
-              child: LinearProgressIndicator(
-                value: total <= 1 ? 1.0 : (controller.ayahIndex + 1) / total,
-                minHeight: 3,
-                color: RafiqColors.goldPrimary,
-                backgroundColor: RafiqColors.progressTrack,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SurahHeader extends StatelessWidget {
-  const _SurahHeader({required this.name});
-
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Column(
-        children: <Widget>[
-          const IslamicGoldDivider(),
-          const SizedBox(height: 8),
-          Text('سورة $name', textAlign: TextAlign.center, style: RafiqText.surahTitle.copyWith(fontSize: 26)),
-          const SizedBox(height: 8),
-          const IslamicGoldDivider(),
-        ],
-      ),
-    );
-  }
-}
-
-/// Ayah-end medallion (tap = start reciting from this ayah).
+/// Ayah-end medallion (tap = start reciting from this ayah): gold ring, green once the ayah is done.
 class _AyahMarker extends StatelessWidget {
   const _AyahMarker({required this.number, required this.current, required this.done, required this.onTap});
 
@@ -522,82 +345,24 @@ class _AyahMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color ring = current ? RafiqColors.goldPrimary : RafiqColors.goldHairlineStrong;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        width: 38,
-        height: 38,
-        margin: const EdgeInsets.symmetric(horizontal: 6),
+        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+        margin: const EdgeInsets.symmetric(horizontal: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 4),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: ring, width: current ? 2 : 1.2),
-          color: done ? RafiqColors.wordCorrectBg : null,
+          shape: number > 99 ? BoxShape.rectangle : BoxShape.circle,
+          borderRadius: number > 99 ? BorderRadius.circular(20) : null,
+          border: Border.all(color: current ? MushafPalette.current : MushafPalette.goldDark, width: current ? 2.4 : 1.5),
+          color: done ? MushafPalette.correct.withValues(alpha: 0.16) : MushafPalette.white.withValues(alpha: 0.35),
         ),
         child: Text(
           toArabicDigits(number),
-          style: RafiqText.caption.copyWith(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: done ? RafiqColors.wordCorrectText : RafiqColors.goldPrimary,
-          ),
+          style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, fontWeight: FontWeight.w800, color: done ? MushafPalette.correct : MushafPalette.ink, height: 1.1),
         ),
-      ),
-    );
-  }
-}
-
-/// Status banner + floating 76 dp mic button (idle / recording / processing).
-class _MicDock extends StatelessWidget {
-  const _MicDock({required this.controller});
-
-  final RecitationSessionController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final RecitationSessionController c = controller;
-    final bool processing = c.busy && !c.listening;
-    final double? snr = (c.livePerf['snrDb'] as num?)?.toDouble();
-    Color? dot;
-    if (c.listening && snr != null) {
-      dot = snr >= 18
-          ? RafiqColors.wordCorrectText
-          : (snr >= 8 ? RafiqColors.wordUncertainText : RafiqColors.wordErrorText);
-    }
-    final String caption = processing
-        ? 'لحظة…'
-        : (c.listening ? 'جارٍ الاستماع… اضغط للإيقاف' : 'اضغط على الميكروفون وابدأ القراءة');
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (c.errorMessage != null || c.liveHint != null) ...<Widget>[
-            _StatusBanner(icon: Icons.info_outline_rounded, message: c.errorMessage ?? c.liveHint!),
-            const SizedBox(height: 10),
-          ],
-          AnimatedSize(
-            duration: AppMotion.medium,
-            child: c.listening
-                ? Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: LiveWaveform(levels: c.levels, color: RafiqColors.goldPrimary),
-                  )
-                : const SizedBox(width: double.infinity),
-          ),
-          MicPulseButton(
-            listening: c.listening,
-            enabled: !c.busy,
-            busy: processing,
-            dotColor: dot,
-            onPressed: c.toggleListening,
-            tooltip: c.listening ? 'إيقاف' : 'ابدأ الاستماع',
-          ),
-          Text(caption, textAlign: TextAlign.center, style: RafiqText.caption.copyWith(fontSize: 14)),
-        ],
       ),
     );
   }
@@ -616,20 +381,20 @@ class _StatusBanner extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: RafiqColors.surfaceCardElevated,
+        color: MushafPalette.greenDeep.withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: RafiqColors.goldHairline),
+        border: Border.all(color: MushafPalette.gold.withValues(alpha: 0.7)),
       ),
       child: Row(
         children: <Widget>[
-          Icon(icon, size: 20, color: RafiqColors.goldPrimary),
+          Icon(icon, size: 20, color: MushafPalette.gold),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               message,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: RafiqText.secondary.copyWith(fontSize: 13.5, height: 1.5),
+              style: const TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, height: 1.5, color: MushafPalette.white),
             ),
           ),
         ],
@@ -647,16 +412,15 @@ class _CompletionNote extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: <Widget>[
-        const IslamicGoldDivider(),
         const SizedBox(height: 10),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: <Widget>[
-            const Icon(Icons.check_circle_rounded, color: RafiqColors.wordCorrectText, size: 22),
+            const Icon(Icons.check_circle_rounded, color: MushafPalette.correct, size: 22),
             const SizedBox(width: 8),
             Text(
               text,
-              style: RafiqText.body.copyWith(fontWeight: FontWeight.w700, color: RafiqColors.wordCorrectText),
+              style: const TextStyle(fontFamily: 'Tajawal', fontSize: 16, fontWeight: FontWeight.w700, color: MushafPalette.correct),
             ),
           ],
         ),
