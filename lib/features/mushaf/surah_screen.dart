@@ -201,13 +201,12 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
 }
 
 class _GoldButton extends StatelessWidget {
-  const _GoldButton({required this.label, required this.filled, required this.onTap, this.busy = false, this.height = 40});
+  const _GoldButton({required this.label, required this.filled, required this.onTap, this.busy = false});
 
   final String label;
   final bool filled;
   final bool busy;
   final VoidCallback onTap;
-  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -218,7 +217,7 @@ class _GoldButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(30),
         onTap: busy ? null : onTap,
         child: Container(
-          height: height,
+          height: 40,
           alignment: Alignment.center,
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(30), border: Border.all(color: MushafPalette.gold, width: 1.5)),
           child: busy

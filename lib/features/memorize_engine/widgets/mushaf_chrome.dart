@@ -281,3 +281,58 @@ class _Pill extends StatelessWidget {
     );
   }
 }
+
+/// Tools sheet: the two judging switches, kept off the reading page.
+void showRecitationSettings(BuildContext context, RecitationSessionController controller) {
+  showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: MushafPalette.paperTop,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+    builder: (BuildContext sheetContext) {
+      return AnimatedBuilder(
+        animation: controller,
+        builder: (BuildContext context, Widget? _) {
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(color: MushafPalette.goldDark.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(4)))),
+                  const SizedBox(height: 14),
+                  const Text('إعدادات التلاوة', style: TextStyle(fontFamily: 'Amiri', fontSize: 24, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
+                  const SizedBox(height: 6),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: MushafPalette.greenMid,
+                    value: controller.tajweedEnabled,
+                    onChanged: controller.setTajweedEnabled,
+                    title: const Text('رصد أحكام التجويد', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),
+                    subtitle: Text(controller.tajweedEnabled ? 'مفعّل: الحروف والحركات والأحكام' : 'متوقف: الحروف والحركات فقط', style: const TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: MushafPalette.greenMid,
+                    value: controller.hadrEnabled,
+                    onChanged: controller.setHadrEnabled,
+                    title: const Text('حدر', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),
+                    subtitle: Text(controller.hadrEnabled ? 'مفعّل: تُرصد الحروف والكلمات فقط (حذف وتكرار وإبدال)' : 'للقراءة السريعة جدًا. متوقف: الوضع العادي', style: const TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: MushafPalette.greenMid,
+                    value: controller.sfxEnabled,
+                    onChanged: controller.setSfxEnabled,
+                    title: const Text('أصوات التطبيق', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),
+                    subtitle: Text(controller.sfxEnabled ? 'مفعّلة: صوت للميكروفون وصوت عند الخطأ (أخطاء التجويد صامتة)' : 'متوقفة: لا أصوات', style: const TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+}

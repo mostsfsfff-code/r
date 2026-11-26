@@ -57,7 +57,7 @@ class MushafLines {
         } else {
           lines.add(MushafLine.text(<MushafSegment>[
             for (final Object? s in row[1]! as List<Object?>)
-              MushafSegment((s! as List<Object?>)[0]! as int, (s as List<Object?>)[1]! as int, (s as List<Object?>)[2]! as int),
+              MushafSegment((s! as List<Object?>)[0]! as int, (s)[1]! as int, (s)[2]! as int),
           ]));
         }
       }
