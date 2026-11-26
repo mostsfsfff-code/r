@@ -194,6 +194,7 @@ class MushafDock extends StatelessWidget {
             ],
           ),
         ),
+          ),
         ],
       ),
     );
