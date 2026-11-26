@@ -57,7 +57,7 @@ class MushafLines {
         } else {
           lines.add(MushafLine.text(<MushafSegment>[
             for (final Object? s in row[1]! as List<Object?>)
-              MushafSegment((s! as List<Object?>)[0]! as int, (s)[1]! as int, (s)[2]! as int),
+              _segment(s! as List<Object?>),
           ]));
         }
       }
@@ -65,6 +65,8 @@ class MushafLines {
     }
     return MushafLines._(pages);
   }
+
+  static MushafSegment _segment(List<Object?> s) => MushafSegment(s[0]! as int, s[1]! as int, s[2]! as int);
 
   /// Lines of a page (1..604).
   List<MushafLine> page(int page) => _pages[page - 1];
