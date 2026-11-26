@@ -305,7 +305,7 @@ void showRecitationSettings(BuildContext context, RecitationSessionController co
                   const SizedBox(height: 6),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    activeColor: MushafPalette.greenMid,
+                    activeThumbColor: MushafPalette.greenMid,
                     value: controller.tajweedEnabled,
                     onChanged: controller.setTajweedEnabled,
                     title: const Text('رصد أحكام التجويد', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),
@@ -313,7 +313,7 @@ void showRecitationSettings(BuildContext context, RecitationSessionController co
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    activeColor: MushafPalette.greenMid,
+                    activeThumbColor: MushafPalette.greenMid,
                     value: controller.hadrEnabled,
                     onChanged: controller.setHadrEnabled,
                     title: const Text('حدر', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),
@@ -321,7 +321,7 @@ void showRecitationSettings(BuildContext context, RecitationSessionController co
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    activeColor: MushafPalette.greenMid,
+                    activeThumbColor: MushafPalette.greenMid,
                     value: controller.sfxEnabled,
                     onChanged: controller.setSfxEnabled,
                     title: const Text('أصوات التطبيق', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),

@@ -59,7 +59,7 @@ class _MemorizeSetupScreenState extends ConsumerState<MemorizeSetupScreen> {
           TextButton(
             onPressed: () {
               final int? v = int.tryParse(text.text.trim());
-              Navigator.of(ctx).pop(v == null ? null : v.clamp(min, max));
+              Navigator.of(ctx).pop(v?.clamp(min, max));
             },
             child: const Text('تم'),
           ),

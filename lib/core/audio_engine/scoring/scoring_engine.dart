@@ -217,7 +217,9 @@ const double _waqfVowelHard = 0.0;
 
 void _waqfVowel(Float64List lpV, int frames, List<int> exp, List<int> decTokens, Map<int, List<int>> ins, List<TokenEvidence> toks) {
   final int last = exp.length - 1;
-  if (last < 0 || kHarakatIds.contains(exp[last])) return;
+  if (last < 0 || kHarakatIds.contains(exp[last])) {
+    return;
+  }
   int? heard;
   for (final int j in ins[last] ?? const <int>[]) {
     if (kHarakatIds.contains(decTokens[j])) {
@@ -235,7 +237,9 @@ void _waqfVowel(Float64List lpV, int frames, List<int> exp, List<int> decTokens,
       alt = h;
     }
   }
-  if (heard == null && margin <= _waqfVowelHard) return;
+  if (heard == null && margin <= _waqfVowelHard) {
+    return;
+  }
   final TokenEvidence rec = toks[last];
   if (Tier.error.index >= rec.tier.index) {
     rec
@@ -489,7 +493,9 @@ AyahJudgement judgeAyah(
   if (fast) {
     // Hadr mode: `logits` is the 50 fps head. Vowels / nasals / madd are not judged (they dissolve acoustically at that speed).
     for (final TokenEvidence t in toks) {
-      if (t.cls != 'consonant') t.tier = Tier.ok;
+      if (t.cls != 'consonant') {
+        t.tier = Tier.ok;
+      }
     }
   }
   if (tajweed && !fast) {
@@ -504,7 +510,9 @@ AyahJudgement judgeAyah(
   }
 
   _repeatedWords(exp, wmap, dec.tokens, toks);
-  if (fast && rate <= _missingMaxRate) _missingWords(wmap, toks);
+  if (fast && rate <= _missingMaxRate) {
+    _missingWords(wmap, toks);
+  }
   if (decisive) {
     resolveDoubts(toks);
   }
@@ -577,15 +585,31 @@ const Map<String, List<double?>> _eventTau = <String, List<double?>>{
 String _eventKind(List<int> seq, int p, int q) {
   final int ch = seq[p];
   final int n = q - p + 1;
-  if (kHarakatIds.contains(ch)) return 'vowel';
-  if (kMaddIds.contains(ch)) return 'madd';
-  if (ch == 38) return 'qalqala';
-  if (ch == 39) return 'ghunna_ikhfa';
-  if (ch == 40) return 'iqlab_shafawi';
+  if (kHarakatIds.contains(ch)) {
+    return 'vowel';
+  }
+  if (kMaddIds.contains(ch)) {
+    return 'madd';
+  }
+  if (ch == 38) {
+    return 'qalqala';
+  }
+  if (ch == 39) {
+    return 'ghunna_ikhfa';
+  }
+  if (ch == 40) {
+    return 'iqlab_shafawi';
+  }
   final bool nasal = ch == 24 || ch == 25;
-  if (nasal && n >= 3) return 'ghunna_shadda';
-  if (n >= 2) return 'shadda_idgham';
-  if (nasal) return 'nasal_plain';
+  if (nasal && n >= 3) {
+    return 'ghunna_shadda';
+  }
+  if (n >= 2) {
+    return 'shadda_idgham';
+  }
+  if (nasal) {
+    return 'nasal_plain';
+  }
   return 'consonant';
 }
 
@@ -638,14 +662,24 @@ List<(String, List<int>)> _eventAlts(List<int> seq, int p, int q, String kind) {
 /// Madd tier from the timing ratio (2.0 == two counts). Only gross violations are errors (spike timing is noisy).
 Tier judgeMaddRatio(double r, int lo, int hi) {
   if (lo >= 4) {
-    if (r < 3.3) return Tier.error;
-    if (r < 4.5) return Tier.doubt;
+    if (r < 3.3) {
+      return Tier.error;
+    }
+    if (r < 4.5) {
+      return Tier.doubt;
+    }
     return Tier.ok;
   }
-  if (r < 1.2) return Tier.doubt;
+  if (r < 1.2) {
+    return Tier.doubt;
+  }
   if (hi <= 2) {
-    if (r > 12.0) return Tier.error; // word-final madd before a pause inflates r
-    if (r > 7.0) return Tier.doubt;
+    if (r > 12.0) { // word-final madd before a pause inflates r
+      return Tier.error;
+    }
+    if (r > 7.0) {
+      return Tier.doubt;
+    }
   }
   return Tier.ok;
 }
@@ -688,7 +722,9 @@ void _vowelPresence(TokenEvidence rec, Float64List lp50, int frames50, List<int>
     double m = 0;
     for (int f = a; f <= b; f++) {
       final double pr = math.exp(lp50[f * v + h]);
-      if (pr > m) m = pr;
+      if (pr > m) {
+        m = pr;
+      }
     }
     pk.add(m);
   }
@@ -765,14 +801,24 @@ List<(int, int)> _emissions50(Float64List lp50, int frames50) {
 /// Madd tier from the decoded symbol count n (one per count) and the legal range; [pausal] = the reciter stops after it.
 Tier judgeMaddCount(int n, int lo, int hi, bool pausal, [bool alif = true]) {
   if (lo >= 4) {
-    if (n <= 2) return Tier.error;
-    if (n == 3 && lo >= 6) return Tier.doubt;
+    if (n <= 2) {
+      return Tier.error;
+    }
+    if (n == 3 && lo >= 6) {
+      return Tier.doubt;
+    }
     return Tier.ok;
   }
-  if (n <= 1) return Tier.doubt;
+  if (n <= 1) {
+    return Tier.doubt;
+  }
   if (hi <= 2) {
-    if (pausal) return n > 6 ? Tier.doubt : Tier.ok;
-    if (n >= 4) return alif ? Tier.error : Tier.doubt; // 2 counts stretched to 4+ (owner recording 1:2)
+    if (pausal) {
+      return n > 6 ? Tier.doubt : Tier.ok;
+    }
+    if (n >= 4) { // 2 counts stretched to 4+ (owner recording 1:2)
+      return alif ? Tier.error : Tier.doubt;
+    }
   }
   return Tier.ok;
 }
@@ -780,7 +826,9 @@ Tier judgeMaddCount(int n, int lo, int hi, bool pausal, [bool alif = true]) {
 List<String> _collapseSyms(Iterable<String> seq) {
   final List<String> out = <String>[];
   for (final String c in seq) {
-    if (out.isEmpty || out.last != c) out.add(c);
+    if (out.isEmpty || out.last != c) {
+      out.add(c);
+    }
   }
   return out;
 }
@@ -799,7 +847,9 @@ bool _hasSeq(List<String> seq, List<String> f) {
         break;
       }
     }
-    if (ok) return true;
+    if (ok) {
+      return true;
+    }
   }
   return false;
 }
@@ -807,7 +857,9 @@ bool _hasSeq(List<String> seq, List<String> f) {
 /// Repeated word: the greedy-decode consonant skeleton holds a word's skeleton twice in a row (W W, W ء W, or W[:-1]+W when the boundary
 /// merges) while the text has no such pattern. Mirrors _repeated_words in scoring.py.
 void _repeatedWords(List<int> exp, List<int> wmap, List<int> dec, List<TokenEvidence> toks) {
-  if (wmap.isEmpty) return;
+  if (wmap.isEmpty) {
+    return;
+  }
   final int nw = wmap.last + 1;
   final List<String> dsk = _skel(dec);
   final List<String> refsk = _skel(exp);
@@ -816,15 +868,23 @@ void _repeatedWords(List<int> exp, List<int> wmap, List<int> dec, List<TokenEvid
   ];
   for (int w = 0; w < nw; w++) {
     final List<String> wd = refWords[w];
-    if (wd.length < _repeatMinCons) continue;
-    if ((w + 1 < nw && refWords[w + 1].join() == wd.join()) || (w > 0 && refWords[w - 1].join() == wd.join())) continue;
-    if (wd.length == 2 && ('من'.contains(wd[0]) || 'من'.contains(wd[1]))) continue;
+    if (wd.length < _repeatMinCons) {
+      continue;
+    }
+    if ((w + 1 < nw && refWords[w + 1].join() == wd.join()) || (w > 0 && refWords[w - 1].join() == wd.join())) {
+      continue;
+    }
+    if (wd.length == 2 && ('من'.contains(wd[0]) || 'من'.contains(wd[1]))) {
+      continue;
+    }
     final List<List<String>> forms = <List<String>>[
       <String>[...wd, ...wd],
       <String>[...wd, 'ء', ...wd],
       if (wd.last == wd.first) <String>[...wd.sublist(0, wd.length - 1), ...wd],
     ];
-    if (forms.any((List<String> f) => _hasSeq(refsk, f))) continue;
+    if (forms.any((List<String> f) => _hasSeq(refsk, f))) {
+      continue;
+    }
     if (forms.any((List<String> f) => _hasSeq(dsk, f))) {
       final int first = wmap.indexOf(w);
       toks[first]
@@ -841,14 +901,18 @@ const double _missingMaxRate = 20.0; // real sounds/s above which dropped letter
 
 /// Hadr mode: most of a word's letters are absent from the decode = the reciter skipped the word. Mirrors _missing_words in scoring.py.
 void _missingWords(List<int> wmap, List<TokenEvidence> toks) {
-  if (wmap.isEmpty) return;
+  if (wmap.isEmpty) {
+    return;
+  }
   final int nw = wmap.last + 1;
   for (int w = 0; w < nw; w++) {
     final List<TokenEvidence> ts = <TokenEvidence>[
       for (final TokenEvidence t in toks)
         if (t.word == w && t.cls == 'consonant' && t.gop != null) t,
     ];
-    if (ts.length < _missingMinCons) continue;
+    if (ts.length < _missingMinCons) {
+      continue;
+    }
     final List<TokenEvidence> gone = <TokenEvidence>[for (final TokenEvidence t in ts) if (t.free == 'del') t];
     if (gone.length >= _missingMinCons && gone.length / ts.length >= _missingFraction) {
       gone.first.eventKind = 'word_missing';
@@ -858,7 +922,9 @@ void _missingWords(List<int> wmap, List<TokenEvidence> toks) {
 }
 
 void _raise(TokenEvidence rec, Tier t) {
-  if (t.index > rec.tier.index) rec.tier = t;
+  if (t.index > rec.tier.index) {
+    rec.tier = t;
+  }
 }
 
 void _tajweedEvents(Float64List lp, int frames, List<int> exp, List<List<int>> spans, Map<int, List<int>> ivs,
@@ -909,13 +975,17 @@ void _tajweedEvents(Float64List lp, int frames, List<int> exp, List<List<int>> s
           double zpk = 0;
           for (int f = a; f <= zb; f++) {
             final double pr = math.exp(lp50[f * v50 + exp[p]]);
-            if (pr > zpk) zpk = pr;
+            if (pr > zpk) {
+              zpk = pr;
+            }
           }
           rec
             ..maddLegal = <int>[iv[0], iv[1]]
             ..eventKind = 'madd'
             ..eventRatio = 0.0;
-          if (zpk < _maddZeroPeak && rate <= _maddZeroMaxRate) _raise(rec, Tier.error);
+          if (zpk < _maddZeroPeak && rate <= _maddZeroMaxRate) {
+            _raise(rec, Tier.error);
+          }
         }
         continue;
       }
@@ -937,7 +1007,9 @@ void _tajweedEvents(Float64List lp, int frames, List<int> exp, List<List<int>> s
       continue;
     }
     if (kind == 'madd') {
-      if (tempo == null || q + 1 >= exp.length) continue;
+      if (tempo == null || q + 1 >= exp.length) {
+        continue;
+      }
       final int d = spans[q + 1][0] - spans[p][0];
       final double ratio = d / tempo * 2.0;
       final List<int> iv = ivs[p] ?? <int>[q - p + 1, q - p + 1];
@@ -972,7 +1044,9 @@ void _tajweedEvents(Float64List lp, int frames, List<int> exp, List<List<int>> s
       double peak = 0;
       for (int f = a; f <= b; f++) {
         final double pr = math.exp(lp50[f * v50 + exp[p]]);
-        if (pr > peak) peak = pr;
+        if (pr > peak) {
+          peak = pr;
+        }
       }
       final Tier t = peak < _presenceError ? Tier.error : (peak < _presenceDoubt ? Tier.doubt : Tier.ok);
       if (t.index > Tier.ok.index && t.index >= rec.tier.index) {

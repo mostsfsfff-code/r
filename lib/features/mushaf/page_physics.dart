@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/physics.dart';
 
 /// Page-turning physics for the mushaf: the pages follow the finger the same way on every platform, and a flick carries
 /// on with a softer, longer glide than the default snap (a hard flick no longer stops dead at the next page), while the

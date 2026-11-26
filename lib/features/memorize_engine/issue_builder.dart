@@ -157,9 +157,9 @@ WordIssue _vowelIssue(EvidenceNote n, String lead, bool sure) {
   final String on = letter == null ? '' : 'على حرف «$letter»: ';
   final String text;
   if (heard != null) {
-    text = '$lead${on}المطلوب $wantName وسُمعت ${_vowelNames[heard]}.';
+    text = '$lead$onالمطلوب $wantName وسُمعت ${_vowelNames[heard]}.';
   } else {
-    text = '$lead${on}لم تُسمع $wantName المطلوبة.';
+    text = '$lead$onلم تُسمع $wantName المطلوبة.';
   }
   return WordIssue(
     category: 'الحركة',
@@ -245,7 +245,7 @@ WordIssue? _eventIssue(EvidenceNote n, String lead, bool sure) {
       };
       return WordIssue(category: 'التشديد/الإدغام', text: '$lead$tSi', tip: 'شدّد الحرف وأدغمه كما في التلاوة.', hard: sure);
     case 'qalqala':
-      return WordIssue(category: 'القلقلة', text: '${lead}لم تُسمع القلقلة على الحرف الساكن.', tip: 'اقلقل الحرف الساكن (ق ط ب ج د) بنبرة خفيفة.', hard: sure);
+      return WordIssue(category: 'القلقلة', text: '$leadلم تُسمع القلقلة على الحرف الساكن.', tip: 'اقلقل الحرف الساكن (ق ط ب ج د) بنبرة خفيفة.', hard: sure);
     case 'wasl_vowel':
       final List<int> r = d.runes.toList(); // heard + expected
       final String wHeard = r.isNotEmpty ? String.fromCharCode(r[0]) : '';
@@ -254,8 +254,8 @@ WordIssue? _eventIssue(EvidenceNote n, String lead, bool sure) {
       return WordIssue(
         category: 'الوصل',
         text: known
-            ? '${lead}عند الوصل: المطلوب على آخر حرف ${_vowelNames[wWant]} وسُمعت ${_vowelNames[wHeard]}.'
-            : '${lead}نطقتَ حركة آخر الكلمة عند الوصل على غير ما في المصحف.',
+            ? '$leadعند الوصل: المطلوب على آخر حرف ${_vowelNames[wWant]} وسُمعت ${_vowelNames[wHeard]}.'
+            : '$leadنطقتَ حركة آخر الكلمة عند الوصل على غير ما في المصحف.',
         tip: 'عند وصل الآية بما بعدها يُنطق آخر حرف بحركته كما في المصحف.',
         hard: sure,
         want: known ? _glyph(null, wWant) : null,
@@ -265,22 +265,22 @@ WordIssue? _eventIssue(EvidenceNote n, String lead, bool sure) {
       final String wName = _vowelNames[d] ?? 'حركة';
       return WordIssue(
         category: 'الوقف',
-        text: '${lead}وقفتَ على آخر الكلمة بـ$wName، والصواب الوقف بالسكون.',
+        text: '$leadوقفتَ على آخر الكلمة بـ$wName، والصواب الوقف بالسكون.',
         tip: 'عند الوقف على آخر الآية أسكن الحرف الأخير ولا تنطق حركته.',
         hard: sure,
         got: _vowelNames.containsKey(d) ? _glyph(null, d) : null,
       );
     case 'word_missing':
-      return WordIssue(category: 'الحذف', text: '${lead}لم نسمع هذه الكلمة.', tip: 'أعد قراءتها.', hard: sure);
+      return WordIssue(category: 'الحذف', text: '$leadلم نسمع هذه الكلمة.', tip: 'أعد قراءتها.', hard: sure);
     case 'repeat':
-      return WordIssue(category: 'التكرار', text: '${lead}كرّرتَ الكلمة.', tip: 'اقرأ الكلمة مرة واحدة ثم تابع.', hard: sure);
+      return WordIssue(category: 'التكرار', text: '$leadكرّرتَ الكلمة.', tip: 'اقرأ الكلمة مرة واحدة ثم تابع.', hard: sure);
     case 'sukun':
       final String? sLetter = displayLetter(n.sym);
       final String sHeard = d.length > 1 ? d.substring(1) : '';
       final String sHow = _vowelNames.containsKey(sHeard) ? ' بحركة ${_vowelNames[sHeard]}' : ' متحرّكًا';
       return WordIssue(
         category: 'السكون',
-        text: sLetter == null ? '${lead}حرف ساكن نُطق$sHow.' : '${lead}الحرف «$sLetter» ساكن لكنه نُطق$sHow.',
+        text: sLetter == null ? '$leadحرف ساكن نُطق$sHow.' : '$leadالحرف «$sLetter» ساكن لكنه نُطق$sHow.',
         tip: 'أسكن الحرف دون حركة.',
         hard: sure,
         want: sLetter,
@@ -301,13 +301,13 @@ WordIssue _maddIssue(EvidenceNote n, String lead, bool sure) {
   final String need = _legalText(legal);
   final String text;
   if (got <= 0) {
-    text = '${lead}لم يُسمع المدّ؛ المطلوب $need.';
+    text = '$leadلم يُسمع المدّ؛ المطلوب $need.';
   } else if (got < legal[0]) {
-    text = '${lead}قصّرتَ المدّ: سُمع نحو ${_harakat(got)} والمطلوب $need.';
+    text = '$leadقصّرتَ المدّ: سُمع نحو ${_harakat(got)} والمطلوب $need.';
   } else if (got > legal[1]) {
-    text = '${lead}طوّلتَ المدّ: سُمع نحو ${_harakat(got)} والمطلوب $need.';
+    text = '$leadطوّلتَ المدّ: سُمع نحو ${_harakat(got)} والمطلوب $need.';
   } else {
-    text = '${lead}مقدار المدّ لا يوافق المطلوب ($need).';
+    text = '$leadمقدار المدّ لا يوافق المطلوب ($need).';
   }
   return WordIssue(category: 'المدّ', text: text, tip: tip, hard: sure);
 }
