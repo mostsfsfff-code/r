@@ -35,6 +35,11 @@ final surahAyahsProvider = FutureProvider.autoDispose.family<List<Ayah>, int>((r
   return db.getAyahsWithWords(surahId);
 });
 
+final ayahStandingProvider = FutureProvider.autoDispose.family<AyahStanding, int>((ref, int ayahId) async {
+  final RafiqDatabase db = await ref.watch(databaseProvider.future);
+  return db.getAyahStanding(ayahId);
+});
+
 final surahMasteryProvider = FutureProvider.autoDispose.family<Map<int, int>, int>((ref, int surahId) async {
   final RafiqDatabase db = await ref.watch(databaseProvider.future);
   return db.getMasteryByAyah(surahId);
@@ -55,7 +60,8 @@ final mushafPagesProvider = FutureProvider<MushafPages>((ref) => MushafPages.loa
 /// The printed line breaks of the 604 pages (which words sit on which of the 15 lines).
 final mushafLinesProvider = FutureProvider<MushafLines>((ref) => MushafLines.load());
 
-final pageAyahsProvider = FutureProvider.autoDispose.family<List<Ayah>, int>((ref, int page) async {
+/// The text of one mushaf page. Kept for the session (all 604 pages together are about 2 MB), so turning back to a page never reloads it.
+final pageAyahsProvider = FutureProvider.family<List<Ayah>, int>((ref, int page) async {
   final RafiqDatabase db = await ref.watch(databaseProvider.future);
   final MushafPages pages = await ref.watch(mushafPagesProvider.future);
   return db.getAyahRange(pages.startId(page), pages.endIdExclusive(page));

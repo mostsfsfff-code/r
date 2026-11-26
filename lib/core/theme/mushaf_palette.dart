@@ -21,4 +21,12 @@ class MushafPalette {
   static const Color shade = Color(0xFF000000);
   static const Color okGlow = Color(0xFF3DDC84);
   static const Color mutedInk = Color(0xFF5B5440);
+
+  /// Illumination: the three tones of gold leaf (highlight, body, shadow) and the red of the rubricated headings.
+  static const Color goldFoilHi = Color(0xFFF8E7AE);
+  static const Color goldFoilLo = Color(0xFF7D530B);
+  static const Color rubric = Color(0xFF8C2B1F);
+
+  /// A shade of the page for panels set into it.
+  static const Color paperDeep = Color(0xFFE6CD86);
 }

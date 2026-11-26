@@ -67,6 +67,18 @@ class SurahOverview {
       tajweedChecked == 0 ? null : tajweedPassed / tajweedChecked;
 }
 
+/// What the reader has done with one ayah: how well it is learnt and how often it was practised.
+class AyahStanding {
+  const AyahStanding({required this.mastery, required this.attempts, required this.lastPracticed});
+
+  static const AyahStanding none = AyahStanding(mastery: 0, attempts: 0, lastPracticed: null);
+
+  /// 0-100.
+  final int mastery;
+  final int attempts;
+  final DateTime? lastPracticed;
+}
+
 class MistakeSummary {
   const MistakeSummary({required this.ruleType, required this.count});
 

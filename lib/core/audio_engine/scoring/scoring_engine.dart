@@ -39,6 +39,7 @@ class ScoringCalibration {
     this.vowelSub = const <double>[-14.5, -13.0],
     this.vowelDel = const <double>[-28.0, -17.9],
     this.consonantSub = const <double>[-11.0, -4.7],
+    this.consonantSubFast = const <double>[-8.0, -8.0],
     this.noGopSentinel = 99.0,
     this.maddBeatsError = 2,
     this.maddBeatsDoubt = 1,
@@ -62,6 +63,7 @@ class ScoringCalibration {
       vowelSub: pair('vowel_sub', d.vowelSub),
       vowelDel: pair('vowel_del', d.vowelDel),
       consonantSub: pair('consonant_sub', d.consonantSub),
+      consonantSubFast: pair('consonant_sub_fast', d.consonantSubFast),
     );
   }
 
@@ -73,6 +75,10 @@ class ScoringCalibration {
   final List<double> vowelSub;
   final List<double> vowelDel;
   final List<double> consonantSub;
+
+  /// Hadr (50 fps head) letters: measured on the owner's hadr recordings with one reference letter swapped for a confusable one
+  /// (audio unchanged): -11 caught 85.3% of swaps, -8 catches 91.8% with 0 false alarms on all certified-correct clips (both heads; -6 gave 1 false alarm on 111:1 "كسب" read س≈ش).
+  final List<double> consonantSubFast;
   final double noGopSentinel;
   final int maddBeatsError;
   final int maddBeatsDoubt;
@@ -122,6 +128,9 @@ class TokenEvidence {
   int? maddDev;
   /// Peaks (50 fps) of fatha / damma / kasra around a vowel token, for the diagnostics line of the accuracy sheet.
   List<double>? vowelPeaks;
+
+  /// For a vowel token: the letter (QPS symbol) that carries it, so the message can say WHICH letter's harakah is wrong.
+  String? carrier;
 
   /// v2 tajweed event verdict ('madd', 'ghunna_ikhfa', 'qalqala', 'sukun', ...) with the evidence behind it.
   String? eventKind;
@@ -363,7 +372,7 @@ AyahJudgement judgeAyah(
   double tempo = 1.0,
   bool fast = false,
 }) {
-  // decisive: no doubt tier at word level (doubt counts as ok; only hard errors colour a word). ayahEnd: the last word of `words` ends the ayah (false for the live prefix of an unfinished ayah). continues: the reciter went on
+  // decisive: no doubt tier (a doubt token is resolved to ok by resolveDoubts; only certain errors colour a word). ayahEnd: the last word of `words` ends the ayah (false for the live prefix of an unfinished ayah). continues: the reciter went on
   // into the next ayah (wasl). tajweed: false = letters and harakat only (the user's checkbox). Mirrors judge_ayah in scoring.py.
   if (ayahEnd && continues && words.isNotEmpty) {
     words = continueForm(words);
@@ -433,6 +442,9 @@ AyahJudgement judgeAyah(
       free: align.status[p],
       decoded: dj >= 0 ? kQpsVocab[dec.tokens[dj]] : null,
     );
+    if (cls == 'vowel') {
+      rec.carrier = _carrierOf(exp, wmap, p);
+    }
     if (cls == 'vowel' || cls == 'consonant') {
       final Float64List lp = cls == 'vowel' ? lpV : lpC;
       final _Gop g = _localGop(lp, frames, exp, p, spans[p], cal);
@@ -448,7 +460,7 @@ AyahJudgement judgeAyah(
       for (final int s in sibs) {
         rec.mass[kQpsVocab[s]] = lseColumn(lp, v, lo, hi, s);
       }
-      List<double> tau = cls == 'vowel' ? cal.vowelSub : cal.consonantSub;
+      List<double> tau = cls == 'vowel' ? cal.vowelSub : (fast ? cal.consonantSubFast : cal.consonantSub);
       if (cls == 'vowel' && rec.alt == '∅') {
         tau = cal.vowelDel;
       }
@@ -493,6 +505,9 @@ AyahJudgement judgeAyah(
 
   _repeatedWords(exp, wmap, dec.tokens, toks);
   if (fast && rate <= _missingMaxRate) _missingWords(wmap, toks);
+  if (decisive) {
+    resolveDoubts(toks);
+  }
   final List<WordJudgement> out = <WordJudgement>[];
   for (int i = 0; i < words.length; i++) {
     final List<TokenEvidence> ts = <TokenEvidence>[
@@ -523,6 +538,30 @@ AyahJudgement judgeAyah(
   );
 }
 
+
+/// The letter that carries the vowel at token [p]: nearest earlier consonant/ghunna token of the SAME word (null if none). Mirror of `_carrier`.
+String? _carrierOf(List<int> exp, List<int> wmap, int p) {
+  for (int j = p - 1; j >= 0; j--) {
+    if (wmap[j] != wmap[p]) {
+      return null;
+    }
+    final String c = _tokenClass(exp[j]);
+    if (c == 'consonant' || c == 'ghunna') {
+      return kQpsVocab[exp[j]];
+    }
+  }
+  return null;
+}
+
+/// Decisive policy (0.9.2), mirror of `resolve_doubts` in scoring.py: a doubt is never shown. On the gold set every kind of doubt had
+/// precision <= 40% (vowel doubts: 1 true of 51), so a doubt token is resolved to ok; every certain error stays an error.
+void resolveDoubts(List<TokenEvidence> toks) {
+  for (final TokenEvidence t in toks) {
+    if (t.tier == Tier.doubt) {
+      t.tier = Tier.ok;
+    }
+  }
+}
 
 // ---- v2 tajweed events: literal mirror of scoring.py `_tajweed_events` --------------------------------------------
 const Map<String, List<double?>> _eventTau = <String, List<double?>>{

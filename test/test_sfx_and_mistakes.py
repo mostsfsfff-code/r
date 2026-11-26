@@ -66,7 +66,8 @@ class WiringRules(unittest.TestCase):
         self.assertIn("if (ayahIndex < lastAyahIndex) {\n        _rollOver();", c)
         self.assertIn("toggleEndAyah", c)
         s = read("lib/features/memorize_engine/recitation_screen.dart")
-        self.assertIn("onLongPress", s)
+        self.assertIn("onAyahLongPress", s)  # a long press on an ayah opens its sheet, which holds "الوقوف هنا"
+        self.assertIn("c.toggleEndAyah(ai)", s)
         self.assertIn("c.jumpToAyah(ai)", s)
 
     def test_screens_and_icons(self):

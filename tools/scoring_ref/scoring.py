@@ -35,7 +35,7 @@ DEFAULT_CALIBRATION = {
     # (rec_a fully correct, rec_b deliberate errors) -- see AUDIT/ENGINE docs. Replace with calibrate.py output.
     # error = free-decode disagrees AND gop < tauHard; doubt = gop < tauSoft.
     "tau": {
-        "vowel_sub": [-14.5, -13.0], "vowel_del": [-28.0, -17.9], "consonant_sub": [-11.0, -4.7],
+        "vowel_sub": [-14.5, -13.0], "vowel_del": [-28.0, -17.9], "consonant_sub": [-11.0, -4.7], "consonant_sub_fast": [-8.0, -8.0],
     },
     "no_gop_sentinel": 99.0,
     "madd_beats_error": 2, "madd_beats_doubt": 1,
@@ -510,6 +510,7 @@ def _vowel_presence(rec, lp50, exp, spans, p, wmap, n_words, align50, dec50):
         tier = "doubt"
     if c >= VOWEL_SUB_C and e <= VOWEL_SUB_E: tier, alt = "error", comp
     elif c >= VOWEL_DOUBT_C and tier == "ok": tier, alt = "doubt", comp
+    rec["v50"] = {"status": status, "dec": dsym, "comp": comp, "e": round(e, 3), "c": round(c, 3)}
     rec["vowel_peaks"] = {k: round(v, 3) for k, v in pk.items()}
     rec["gop"] = round(float(np.log(e + 1e-4) - np.log(c + 1e-4)), 4)
     rec["alt"] = alt
@@ -677,12 +678,30 @@ def speech_rate(exp, spans, tempo=1.0, fps=25.0):
     return len(exp) / sec if sec > 0 else math.inf
 
 
+def _carrier(exp: list[int], wmap: list[int], p: int):
+    """The letter that carries the vowel at token p (nearest earlier consonant/ghunna token of the SAME word), for the reciter-facing message."""
+    for j in range(p - 1, -1, -1):
+        if wmap[j] != wmap[p]: return None
+        if token_class(VOCAB[exp[j]]) in ("consonant", "ghunna"): return VOCAB[exp[j]]
+    return None
+
+
+def resolve_doubts(toks: list[dict]):
+    """Decisive policy (0.9.2): a doubt is never shown. Measured on the gold set (tools/gold, 23 certified-correct runs, 19 deliberately wrong clips):
+    every kind of doubt token had precision <= 40% (vowel doubts: 1 true of 51; see HADR/REPORT_0_9_2), so a doubt is resolved to 'ok' while every
+    certain error stays an error. The original tier is kept in rec['resolved'] for diagnostics."""
+    for rec in toks:
+        if rec["tier"] == "doubt":
+            rec["resolved"] = "doubt"
+            rec["tier"] = "ok"
+
+
 def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, rate_sps: float | None = None, lp50: np.ndarray | None = None,
                 ayah_end: bool = True, continues: bool = False, tajweed: bool = True, decisive: bool = False, tempo: float = 1.0, fast: bool = False):
     """Full-ayah (final-pass) judgement. Returns per-word dicts with tier and per-token evidence.
     ayah_end  : the last word of `words` is the last word of the ayah (False for live prefixes of an unfinished ayah).
     continues : the reciter went on into the next ayah (wasl): the last letter keeps its harakah, a stop is not expected.
-    decisive  : True = no doubt tier at word level (a doubt token counts as ok; only hard errors colour a word) - the app's no-limbo policy.
+    decisive  : True = no doubt tier (token or word): a doubt token is resolved to ok (`resolve_doubts`); only certain errors remain - the app's no-limbo policy.
     fast      : hadr mode. `logits` MUST be the 50 fps head (the 25 fps one cannot hold 28-38 sounds/s: CTC needs frames >= tokens). Only letters and
                 whole-word facts are judged: vowels/tajweed/waqf/wasl are not (they dissolve acoustically at that speed); repeat and missing words are.
     tajweed   : False = letters and harakat only (no tajweed events, no waqf/wasl checks) - the user's checkbox."""
@@ -723,6 +742,7 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
             key = "vowel_sub" if cls == "vowel" else "consonant_sub"
             if cls == "vowel" and rec["alt"] == "∅":
                 key = "vowel_del"
+            if fast and key == "consonant_sub": key = "consonant_sub_fast"
             hard, soft = cfg.tau(key)
             disagree = status != "match"
             geminate_tail = p > 0 and exp[p - 1] == exp[p]  # 2nd letter of a doubled run: judged as run length below
@@ -734,6 +754,7 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
                 rec["tier"] = "doubt"
             if cls == "vowel" and lp50 is not None and not geminate_tail:
                 _vowel_presence(rec, lp50n, exp, spans, p, wmap, len(words), align50, dec50)
+        if cls == "vowel": rec["carrier"] = _carrier(exp, wmap, p)
         toks.append(rec)
     if fast:
         for rec in toks:
@@ -749,6 +770,7 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
                 _waqf_vowel(lp_v, exp, dec, ins, toks)
     _repeated_words(exp, wmap, dec, ins, toks)
     if fast and speech_rate(exp, spans, tempo, 50.0) <= MISSING_MAX_RATE: _missing_words(exp, wmap, toks)
+    if decisive: resolve_doubts(toks)
     order = {"ok": 0, "doubt": 1, "error": 2}
     out = []
     for i in range(len(words)):

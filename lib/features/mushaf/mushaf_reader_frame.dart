@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/profile/reader_prefs.dart';
 import '../../core/tajweed/arabic_text.dart';
+import '../../core/theme/mushaf_ornaments.dart';
 import '../../core/theme/mushaf_palette.dart';
 import '../memorize_engine/widgets/mushaf_chrome.dart';
 
@@ -26,10 +27,10 @@ class MushafMenuEntry {
   final VoidCallback onTap;
 }
 
-/// The frame shared by the reading page and the recitation page. The mushaf page fills the whole screen; a slim top bar and
-/// a slim bottom bar surround it, and ONE short tap anywhere on the page hides both bars (leaving only the page) or brings
-/// them back. Because both pages use this frame (same bar heights, same text size from the "حجم الخط" button), the page
-/// box is identical and so is the layout of the text in it.
+/// The frame shared by the reading page and the recitation page. The mushaf page fills the WHOLE screen and its box never
+/// changes: the slim top bar and the slim bottom bar are laid OVER the page with a half-transparent background, and ONE
+/// short tap anywhere on the page hides both bars or brings them back without moving a single pixel of the page. Because
+/// both pages use this frame (same text size from the "حجم الخط" button), the page box is identical and so is the layout.
 class MushafReaderFrame extends StatefulWidget {
   const MushafReaderFrame({
     super.key,
@@ -61,7 +62,10 @@ class MushafReaderFrame extends StatefulWidget {
 }
 
 class _MushafReaderFrameState extends State<MushafReaderFrame> {
-  static const Duration _anim = Duration(milliseconds: 220);
+  static const Duration _anim = Duration(milliseconds: 260);
+
+  /// Opacity of the two bars: the page stays readable through them.
+  static const double _barAlpha = 0.66;
 
   bool _chrome = true;
   bool _sizeOpen = false;
@@ -96,8 +100,10 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
     final MediaQueryData mq = MediaQuery.of(context);
     _safeTop = math.max(_safeTop, mq.padding.top);
     _safeBottom = math.max(_safeBottom, mq.padding.bottom);
-    final double topPad = _chrome ? _safeTop + kReaderTopBar : _safeTop * 0.6 + 4;
-    final double bottomPad = _chrome ? _safeBottom + kReaderBottomBar : _safeBottom * 0.5 + 4;
+    // The page box: the SAME in both states (bars shown or hidden). The bars float over it, they never push it.
+    final double topPad = _safeTop * 0.6 + 4;
+    final double bottomPad = _safeBottom * 0.5 + 4;
+    final double noteBottom = (_chrome ? _safeBottom + kReaderBottomBar : bottomPad) + 8;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: _chrome ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: Stack(
@@ -107,9 +113,7 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
               onTap: _onPageTap,
-              child: AnimatedPadding(
-                duration: _anim,
-                curve: Curves.easeOutCubic,
+              child: Padding(
                 padding: EdgeInsets.only(top: topPad, bottom: bottomPad),
                 child: ValueListenableBuilder<double>(
                   valueListenable: ReaderPrefs.fontScale,
@@ -128,7 +132,7 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
                 duration: _anim,
                 curve: Curves.easeOutCubic,
                 offset: _chrome ? Offset.zero : const Offset(0, -1),
-                child: AnimatedOpacity(duration: _anim, opacity: _chrome ? 1 : 0, child: _topBar()),
+                child: AnimatedOpacity(duration: _anim, curve: Curves.easeOut, opacity: _chrome ? 1 : 0, child: _topBar()),
               ),
             ),
           ),
@@ -142,20 +146,25 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
                 duration: _anim,
                 curve: Curves.easeOutCubic,
                 offset: _chrome ? Offset.zero : const Offset(0, 1),
-                child: AnimatedOpacity(duration: _anim, opacity: _chrome ? 1 : 0, child: _bottomBar()),
+                child: AnimatedOpacity(duration: _anim, curve: Curves.easeOut, opacity: _chrome ? 1 : 0, child: _bottomBar()),
               ),
             ),
           ),
           if (_chrome && _sizeOpen)
             Positioned(
-              top: _safeTop + kReaderTopBar + 6,
+              top: _safeTop + kReaderTopBar + 8,
               left: 12,
               right: 12,
-              child: Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 380), child: const _SizePanel())),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 380), child: const _EnterPop(child: _SizePanel())),
+              ),
             ),
           if (widget.floatingNote != null)
-            Positioned(
-              bottom: (_chrome ? _safeBottom + kReaderBottomBar : _safeBottom * 0.5 + 4) + 4,
+            AnimatedPositioned(
+              duration: _anim,
+              curve: Curves.easeOutCubic,
+              bottom: noteBottom,
               left: 14,
               right: 14,
               child: IgnorePointer(child: Row(mainAxisAlignment: MainAxisAlignment.center, children: <Widget>[Flexible(child: widget.floatingNote!)])),
@@ -166,56 +175,104 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
   }
 
   Widget _topBar() {
-    return Container(
+    return SizedBox(
       height: _safeTop + kReaderTopBar,
-      padding: EdgeInsets.only(top: _safeTop),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.greenDeep, MushafPalette.greenMid]),
-        border: Border(bottom: BorderSide(color: MushafPalette.gold.withValues(alpha: 0.85), width: 1)),
-      ),
-      child: Directionality(
-        textDirection: TextDirection.rtl,
-        child: Row(
-          children: <Widget>[
-            if (widget.onBack != null) MushafBarAction(icon: Icons.arrow_forward_rounded, tooltip: 'رجوع', color: MushafPalette.white, onPressed: widget.onBack!) else const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+      child: Stack(
+        children: <Widget>[
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[MushafPalette.greenDeep.withValues(alpha: _barAlpha + 0.1), MushafPalette.greenMid.withValues(alpha: _barAlpha - 0.08)],
+                ),
+              ),
+            ),
+          ),
+          const Positioned(left: 0, right: 0, bottom: 0, height: 5, child: CustomPaint(painter: MushafDoubleRulePainter(fromTop: false))),
+          Positioned.fill(
+            child: Padding(
+              padding: EdgeInsets.only(top: _safeTop, bottom: 3),
+              child: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Row(
                 children: <Widget>[
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text('سورة ${widget.title}', maxLines: 1, style: const TextStyle(fontFamily: 'Amiri', fontSize: 20, height: 1.15, fontWeight: FontWeight.w700, color: MushafPalette.goldLight)),
+                  if (widget.onBack != null) MushafBarAction(icon: Icons.arrow_forward_rounded, tooltip: 'رجوع', color: MushafPalette.white, onPressed: widget.onBack!) else const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: <Widget>[
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('سورة ${widget.title}', maxLines: 1, style: const TextStyle(fontFamily: 'Amiri', fontSize: 21, height: 1.12, fontWeight: FontWeight.w700, color: MushafPalette.goldLight)),
+                        ),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(widget.subtitle, maxLines: 1, style: TextStyle(fontFamily: 'Tajawal', fontSize: 11.5, height: 1.2, fontWeight: FontWeight.w600, color: MushafPalette.goldLight.withValues(alpha: 0.82))),
+                        ),
+                      ],
+                    ),
                   ),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(widget.subtitle, maxLines: 1, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 11.5, height: 1.2, fontWeight: FontWeight.w600, color: MushafPalette.gold)),
+                  MushafBarAction(
+                    icon: Icons.text_fields_rounded,
+                    tooltip: 'حجم الخط',
+                    active: _sizeOpen,
+                    onPressed: () => setState(() => _sizeOpen = !_sizeOpen),
                   ),
+                  ...widget.actions,
+                  const SizedBox(width: 4),
                 ],
               ),
             ),
-            MushafBarAction(
-              icon: Icons.text_fields_rounded,
-              tooltip: 'حجم الخط',
-              active: _sizeOpen,
-              onPressed: () => setState(() => _sizeOpen = !_sizeOpen),
             ),
-            ...widget.actions,
-            const SizedBox(width: 4),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _bottomBar() {
-    return Container(
+    return SizedBox(
       height: _safeBottom + kReaderBottomBar,
-      padding: EdgeInsets.fromLTRB(10, 0, 10, _safeBottom),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.greenMid, MushafPalette.greenDeep]),
-        border: Border(top: BorderSide(color: MushafPalette.gold.withValues(alpha: 0.85), width: 1)),
+      child: Stack(
+        children: <Widget>[
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[MushafPalette.greenMid.withValues(alpha: _barAlpha - 0.08), MushafPalette.greenDeep.withValues(alpha: _barAlpha + 0.1)],
+                ),
+              ),
+            ),
+          ),
+          const Positioned(left: 0, right: 0, top: 0, height: 5, child: CustomPaint(painter: MushafDoubleRulePainter(fromTop: true))),
+          Positioned.fill(child: Padding(padding: EdgeInsets.fromLTRB(10, 3, 10, _safeBottom), child: widget.bottom)),
+        ],
       ),
-      child: widget.bottom,
+    );
+  }
+}
+
+/// Pops its child in once (a short fade and a gentle scale), used by the floating panels.
+class _EnterPop extends StatelessWidget {
+  const _EnterPop({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      builder: (BuildContext context, double t, Widget? c) => Opacity(
+        opacity: t,
+        child: Transform.scale(scale: 0.94 + 0.06 * t, alignment: Alignment.topCenter, child: c),
+      ),
+      child: child,
     );
   }
 }

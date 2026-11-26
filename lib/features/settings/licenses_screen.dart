@@ -179,7 +179,7 @@ class _AssetNoticeCardState extends State<_AssetNoticeCard> {
                     Expanded(
                       child: Directionality(
                         textDirection: TextDirection.ltr,
-                        child: Text(l.url, textAlign: TextAlign.left, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, color: RafiqColors.goldLight)),
+                        child: Text(l.url, textAlign: TextAlign.left, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, color: RafiqColors.goldDeep)),
                       ),
                     ),
                   ],

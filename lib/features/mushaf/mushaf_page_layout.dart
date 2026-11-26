@@ -1,7 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/data/mushaf_lines.dart';
 import '../../core/tajweed/arabic_text.dart';
+import '../../core/theme/app_motion.dart';
+import '../../core/theme/mushaf_ornaments.dart';
 import '../../core/theme/mushaf_palette.dart';
 
 const String mushafBasmala = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ';
@@ -47,6 +52,9 @@ double _wordEm(String text) {
   return em;
 }
 
+/// Measures [text] ahead of time (fills the cache the page layout reads), so the first layout of a page is quick.
+double measureMushafWord(String text) => _wordEm(text);
+
 double _markerWidthEm(int ayahNumber) => ayahNumber > 99 ? _markerEmWide : _markerEm;
 
 class _Item {
@@ -71,6 +79,9 @@ class _Item {
 /// given the same box, lay the page out identically.
 /// [fontScale] <= 1 keeps the printed lines at a smaller size; above 1 the words are re-flowed into more lines at the
 /// larger size (the page then scrolls). Every word is its own widget, so the caller can colour and tap words.
+/// A long press anywhere on an ayah (on its words AND on the gaps between them) reports that ayah through
+/// [onAyahLongPress]; the ayah in [highlightAyahId] is shaded as ONE continuous band from its first word to its end
+/// medallion, through every line it spans.
 class MushafPageLayout extends StatelessWidget {
   const MushafPageLayout({
     super.key,
@@ -83,6 +94,9 @@ class MushafPageLayout extends StatelessWidget {
     this.controller,
     this.sidePadding = 6,
     this.fontScale = 1.0,
+    this.highlightAyahId,
+    this.highlightColor,
+    this.onAyahLongPress,
   });
 
   final int page;
@@ -96,6 +110,13 @@ class MushafPageLayout extends StatelessWidget {
 
   /// The reader's text size (see [ReaderPrefs]); 1.0 = fitted to the screen width.
   final double fontScale;
+
+  /// Ayah id (surah * 1000 + ayah) shaded as one continuous band, and the colour of the band.
+  final int? highlightAyahId;
+  final Color? highlightColor;
+
+  /// A long press on an ayah of this page.
+  final ValueChanged<int>? onAyahLongPress;
 
   List<_Item> _itemsOf(MushafLine line) {
     final List<_Item> items = <_Item>[];
@@ -246,7 +267,7 @@ class MushafPageLayout extends StatelessWidget {
   Widget _specialRow(MushafLine line, double font, double lineH) {
     switch (line.kind) {
       case MushafLineKind.surahHeader:
-        return SizedBox(height: lineH, child: MushafSurahBanner(name: surahName(line.surahId!), height: lineH * 0.86));
+        return SizedBox(height: lineH, child: Center(child: MushafSurahBanner(name: surahName(line.surahId!), height: lineH * 0.86)));
       case MushafLineKind.basmala:
         return SizedBox(
           height: lineH,
@@ -275,21 +296,49 @@ class MushafPageLayout extends StatelessWidget {
     final bool justify = row.length > 1 && (justifyAlways || sum >= width * 0.6);
     final double gap = justify ? ((width - sum) / (row.length - 1)).clamp(natural * 0.5, double.infinity).toDouble() : natural;
     final List<Widget> children = <Widget>[];
-    for (int i = 0; i < row.length; i++) {
-      final _Item it = row[i];
+    final double radius = math.min(lineH * 0.3, 16).toDouble();
+    int i = 0;
+    while (i < row.length) {
+      // A run = the consecutive words (and the medallion) of ONE ayah on this line. The gaps between them belong to the
+      // run, so the shading and the long press are continuous across it.
+      int j = i;
+      while (j + 1 < row.length && row[j + 1].ayahId == row[i].ayahId) {
+        j++;
+      }
       if (i > 0) {
         children.add(SizedBox(width: gap));
       }
-      final double w = it.em * font;
-      children.add(SizedBox(
-        width: w,
-        height: lineH,
-        child: Center(
-          child: it.marker
-              ? markerBuilder(context, it.ayahId, font * _markerEm)
-              : FittedBox(fit: BoxFit.scaleDown, child: wordBuilder(context, it.ayahId, it.index, it.text, font)),
-        ),
+      final List<Widget> cells = <Widget>[];
+      bool startsAyah = false;
+      for (int k = i; k <= j; k++) {
+        final _Item it = row[k];
+        if (k > i) {
+          cells.add(SizedBox(width: gap));
+        }
+        if (!it.marker && it.index == 0) {
+          startsAyah = true;
+        }
+        cells.add(SizedBox(
+          width: it.em * font,
+          height: lineH,
+          child: Center(
+            child: it.marker
+                ? markerBuilder(context, it.ayahId, font * _markerEm)
+                : FittedBox(fit: BoxFit.scaleDown, child: wordBuilder(context, it.ayahId, it.index, it.text, font)),
+          ),
+        ));
+      }
+      final int ayahId = row[i].ayahId;
+      children.add(_AyahRun(
+        highlighted: highlightAyahId == ayahId,
+        color: highlightColor ?? MushafPalette.gold.withValues(alpha: 0.34),
+        roundStart: startsAyah,
+        roundEnd: row[j].marker,
+        radius: radius,
+        onLongPress: onAyahLongPress == null ? null : () => onAyahLongPress!(ayahId),
+        child: Row(textDirection: TextDirection.rtl, mainAxisSize: MainAxisSize.min, children: cells),
       ));
+      i = j + 1;
     }
     return FittedBox(
       fit: BoxFit.scaleDown,
@@ -298,7 +347,58 @@ class MushafPageLayout extends StatelessWidget {
   }
 }
 
-/// The green-and-gold surah title band printed where a surah begins.
+/// One ayah's stretch of a line. It shades itself (a continuous band, rounded only where the ayah really begins and
+/// really ends) when [highlighted], and reports a long press anywhere on it, gaps included.
+class _AyahRun extends StatelessWidget {
+  const _AyahRun({
+    required this.highlighted,
+    required this.color,
+    required this.roundStart,
+    required this.roundEnd,
+    required this.radius,
+    required this.onLongPress,
+    required this.child,
+  });
+
+  final bool highlighted;
+  final Color color;
+  final bool roundStart;
+  final bool roundEnd;
+  final double radius;
+  final VoidCallback? onLongPress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final Radius r = Radius.circular(radius);
+    // The line runs right to left: its start is the RIGHT edge.
+    final BorderRadius corners = BorderRadius.only(
+      topRight: roundStart ? r : Radius.zero,
+      bottomRight: roundStart ? r : Radius.zero,
+      topLeft: roundEnd ? r : Radius.zero,
+      bottomLeft: roundEnd ? r : Radius.zero,
+    );
+    final Widget band = AnimatedContainer(
+      duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(color: highlighted ? color : color.withValues(alpha: 0), borderRadius: corners),
+      child: child,
+    );
+    if (onLongPress == null) {
+      return band;
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPress: () {
+        HapticFeedback.mediumImpact();
+        onLongPress!();
+      },
+      child: band,
+    );
+  }
+}
+
+/// The illuminated surah title band printed where a surah begins.
 class MushafSurahBanner extends StatelessWidget {
   const MushafSurahBanner({super.key, required this.name, required this.height});
 
@@ -306,24 +406,13 @@ class MushafSurahBanner extends StatelessWidget {
   final double height;
 
   @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        height: height,
-        width: double.infinity,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(color: MushafPalette.greenDeep, borderRadius: BorderRadius.circular(10), border: Border.all(color: MushafPalette.gold, width: 1.6)),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text('سورة $name', style: TextStyle(fontFamily: 'Amiri', fontSize: height * 0.56, fontWeight: FontWeight.w700, color: MushafPalette.goldLight, height: 1.2)),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SurahTitleBand(name: name, height: height);
 }
 
-/// The ayah-end medallion. Width = [size] (1.5x for three-digit numbers), height = [size].
-class MushafAyahMedallion extends StatelessWidget {
+/// The ayah-end medallion: a gold-leaf rosette with the number on a cream disc. Width = [size] (1.45x for three-digit
+/// numbers), height = [size]. [current] is the ayah being recited (a soft ring breathes around it), [done] a finished
+/// ayah (green disc), [marked] a search result / chosen ayah.
+class MushafAyahMedallion extends StatefulWidget {
   const MushafAyahMedallion({super.key, required this.number, required this.size, this.current = false, this.done = false, this.marked = false, this.isEnd = false});
 
   final int number;
@@ -336,48 +425,85 @@ class MushafAyahMedallion extends StatelessWidget {
   final bool isEnd;
 
   @override
-  Widget build(BuildContext context) {
-    final bool wide = number > 99;
-    final Widget disc = Container(
-      width: wide ? size * 1.45 : size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: wide ? BoxShape.rectangle : BoxShape.circle,
-        borderRadius: wide ? BorderRadius.circular(size) : null,
-        border: Border.all(color: current ? MushafPalette.current : MushafPalette.goldDark, width: current ? 2.2 : 1.3),
-        color: done
-            ? MushafPalette.correct.withValues(alpha: 0.16)
-            : marked
-                ? MushafPalette.correct.withValues(alpha: 0.3)
-                : MushafPalette.white.withValues(alpha: 0.35),
-      ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-          child: Text(toArabicDigits(number), style: TextStyle(fontFamily: 'Tajawal', fontSize: size * 0.48, fontWeight: FontWeight.w800, color: done ? MushafPalette.correct : MushafPalette.ink, height: 1.1)),
-        ),
-      ),
-    );
-    if (!isEnd) {
-      return disc;
+  State<MushafAyahMedallion> createState() => _MushafAyahMedallionState();
+}
+
+class _MushafAyahMedallionState extends State<MushafAyahMedallion> with SingleTickerProviderStateMixin {
+  late final AnimationController _breath = AnimationController(vsync: this, duration: const Duration(milliseconds: 1900));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(MushafAyahMedallion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _sync();
+  }
+
+  void _sync() {
+    final bool run = widget.current && !reduceMotion(context);
+    if (run && !_breath.isAnimating) {
+      _breath.repeat();
+    } else if (!run && _breath.isAnimating) {
+      _breath.stop();
+      _breath.value = 0;
     }
-    return Stack(clipBehavior: Clip.none, children: <Widget>[disc, const Positioned(top: -7, right: -2, child: Icon(Icons.flag_rounded, size: 15, color: MushafPalette.goldDark))]);
+  }
+
+  @override
+  void dispose() {
+    _breath.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool wide = widget.number > 99;
+    Color disc = MushafPalette.paperTop;
+    Color ink = MushafPalette.greenDeep;
+    if (widget.done) {
+      disc = MushafPalette.correct;
+      ink = MushafPalette.white;
+    } else if (widget.marked) {
+      disc = MushafPalette.goldFoilHi;
+    } else if (widget.current) {
+      disc = MushafPalette.paperBottom;
+    }
+    Widget rosette(double halo) => AyahRosette(
+          label: toArabicDigits(widget.number),
+          height: widget.size,
+          wide: wide,
+          disc: disc,
+          numberColor: ink,
+          haloColor: MushafPalette.current,
+          halo: halo,
+        );
+    final Widget core = widget.current && !reduceMotion(context)
+        ? AnimatedBuilder(animation: _breath, builder: (BuildContext context, Widget? _) => rosette(0.02 + _breath.value))
+        : rosette(widget.current ? 0.3 : 0);
+    // A short "settle" each time the state of the ayah changes (current, finished, chosen).
+    final Widget settled = AnimatedScale(
+      scale: widget.current ? 1.1 : 1.0,
+      duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 360),
+      curve: Curves.easeOutBack,
+      child: core,
+    );
+    if (!widget.isEnd) {
+      return settled;
+    }
+    return Stack(clipBehavior: Clip.none, children: <Widget>[settled, const Positioned(top: -7, right: -2, child: Icon(Icons.flag_rounded, size: 15, color: MushafPalette.goldDark))]);
   }
 }
 
+/// The footer of a printed page: the page number in an illuminated cartouche.
 class MushafPagePill extends StatelessWidget {
   const MushafPagePill({super.key, required this.number});
 
   final int number;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 1),
-      decoration: BoxDecoration(color: MushafPalette.paperTop, borderRadius: BorderRadius.circular(16), border: Border.all(color: MushafPalette.goldDark, width: 1.5)),
-      child: Text(toArabicDigits(number), style: const TextStyle(fontFamily: 'Amiri', fontSize: 18, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
-    );
-  }
+  Widget build(BuildContext context) => PageCartouche(label: toArabicDigits(number));
 }

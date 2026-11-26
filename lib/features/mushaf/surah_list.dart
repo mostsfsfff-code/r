@@ -5,6 +5,8 @@ import '../../core/data/mushaf_pages.dart';
 import '../../core/database/database_providers.dart';
 import '../../core/database/models.dart';
 import '../../core/tajweed/arabic_text.dart';
+import '../../core/theme/app_motion.dart';
+import '../../core/theme/mushaf_ornaments.dart';
 import '../../core/theme/mushaf_palette.dart';
 import 'ayah_search.dart';
 import 'surah_search.dart';
@@ -68,8 +70,9 @@ class _SurahListState extends ConsumerState<SurahList> {
       if (searching) {
         rows.add(const _SectionTitle('السور'));
       }
-      for (final SurahOverview o in shown) {
-        rows.add(_SurahRow(o: o, page: pages?.pageOf(o.surah.id, 1), current: o.surah.id == widget.currentId, onTap: () => widget.onSelectSurah(o.surah)));
+      for (int n = 0; n < shown.length; n++) {
+        final SurahOverview o = shown[n];
+        rows.add(_SurahRow(order: n, o: o, page: pages?.pageOf(o.surah.id, 1), current: o.surah.id == widget.currentId, onTap: () => widget.onSelectSurah(o.surah)));
       }
     }
     if (searching) {
@@ -126,11 +129,10 @@ class _SurahListState extends ConsumerState<SurahList> {
                       },
                     )
                   : null,
-              filled: true,
-              fillColor: MushafPalette.white.withValues(alpha: 0.6),
+              filled: false,
               contentPadding: const EdgeInsets.symmetric(vertical: 14),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: MushafPalette.goldDark)),
-              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: MushafPalette.greenMid, width: 1.6)),
+              enabledBorder: const UnderlineInputBorder(borderSide: BorderSide(color: MushafPalette.goldDark)),
+              focusedBorder: const UnderlineInputBorder(borderSide: BorderSide(color: MushafPalette.greenMid, width: 2)),
             ),
           ),
         ),
@@ -157,67 +159,91 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
-      child: Text(text, style: const TextStyle(fontFamily: 'Amiri', fontSize: 20, fontWeight: FontWeight.w700, color: MushafPalette.greenMid)),
+      child: Text(text, style: const TextStyle(fontFamily: 'Amiri', fontSize: 21, fontWeight: FontWeight.w700, color: MushafPalette.rubric)),
     );
   }
 }
 
-BoxDecoration _card({bool strong = false}) => BoxDecoration(
-      color: MushafPalette.white.withValues(alpha: strong ? 0.75 : 0.5),
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: strong ? MushafPalette.greenMid : MushafPalette.goldDark.withValues(alpha: 0.55), width: strong ? 1.6 : 1),
+/// A line of a table of contents: a hairline under it, nothing else.
+BoxDecoration _entry({bool current = false}) => BoxDecoration(
+      color: current ? MushafPalette.gold.withValues(alpha: 0.16) : null,
+      border: Border(bottom: BorderSide(color: MushafPalette.goldDark.withValues(alpha: 0.32))),
     );
 
+/// An entry of the index, like a contents page: the surah number in a rosette, the name, a dotted leader and the page.
 class _SurahRow extends StatelessWidget {
-  const _SurahRow({required this.o, required this.page, required this.current, required this.onTap});
+  const _SurahRow({required this.o, required this.page, required this.current, required this.onTap, required this.order});
 
   final SurahOverview o;
   final int? page;
   final bool current;
   final VoidCallback onTap;
+  final int order;
 
   @override
   Widget build(BuildContext context) {
     final Surah s = o.surah;
     final double mem = o.memorizationFraction;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Ink(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: _card(strong: current),
-          child: Row(
-            children: <Widget>[
-              _NumberBadge(label: toArabicDigits(s.id)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
+    return FadeSlideIn(
+      delay: Duration(milliseconds: 28 * (order % 9)),
+      duration: const Duration(milliseconds: 380),
+      offset: const Offset(0.04, 0),
+      child: PressScale(
+        scale: 0.985,
+        child: InkWell(
+          onTap: onTap,
+          child: Ink(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+            decoration: _entry(current: current),
+            child: Row(
+              children: <Widget>[
+                AyahRosette(label: toArabicDigits(s.id), height: 42, wide: s.id > 99),
+                const SizedBox(width: 12),
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text('سورة ${s.nameAr}', style: const TextStyle(fontFamily: 'Amiri', fontSize: 22, fontWeight: FontWeight.w700, color: MushafPalette.ink, height: 1.3)),
+                    Text('سورة ${s.nameAr}', style: const TextStyle(fontFamily: 'Amiri', fontSize: 22, fontWeight: FontWeight.w700, color: MushafPalette.ink, height: 1.25)),
                     Text(
-                      '${s.revelation} • ${toArabicDigits(s.ayahCount)} آية${page == null ? '' : ' • صفحة ${toArabicDigits(page!)}'}',
+                      '${s.revelation} • ${toArabicDigits(s.ayahCount)} آية',
                       style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: MushafPalette.mutedInk),
                     ),
                     if (mem > 0) ...<Widget>[
-                      const SizedBox(height: 5),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(3),
-                        child: LinearProgressIndicator(value: mem, minHeight: 4, color: MushafPalette.correct, backgroundColor: MushafPalette.goldDark.withValues(alpha: 0.25)),
+                      const SizedBox(height: 4),
+                      SizedBox(
+                        width: 110,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(2),
+                          child: LinearProgressIndicator(value: mem, minHeight: 3, color: MushafPalette.correct, backgroundColor: MushafPalette.goldDark.withValues(alpha: 0.25)),
+                        ),
                       ),
                     ],
                   ],
                 ),
-              ),
-              Text(s.nameEn, textDirection: TextDirection.ltr, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12, color: MushafPalette.mutedInk)),
-            ],
+                const Expanded(child: Padding(padding: EdgeInsets.fromLTRB(8, 18, 8, 0), child: SizedBox(height: 4, child: CustomPaint(painter: _LeaderPainter())))),
+                if (page != null) Text(toArabicDigits(page!), style: const TextStyle(fontFamily: 'Amiri', fontSize: 20, fontWeight: FontWeight.w700, color: MushafPalette.goldDark)),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+/// The dotted line that leads the eye from a title to its page number, as in the contents of a printed book.
+class _LeaderPainter extends CustomPainter {
+  const _LeaderPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint dot = Paint()..color = MushafPalette.goldDark.withValues(alpha: 0.55);
+    for (double x = 1; x < size.width; x += 6) {
+      canvas.drawCircle(Offset(x, size.height / 2), 0.9, dot);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LeaderPainter oldDelegate) => false;
 }
 
 class _AyahRow extends StatelessWidget {
@@ -230,48 +256,23 @@ class _AyahRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Ink(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-          decoration: _card(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(ayah.text, maxLines: 3, overflow: TextOverflow.ellipsis, textAlign: TextAlign.justify, style: const TextStyle(fontFamily: 'AmiriQuran', fontSize: 21, height: 1.8, color: MushafPalette.ink)),
-              const SizedBox(height: 4),
-              Text(
-                '${surah == null ? '' : 'سورة ${surah!.nameAr} • '}الآية ${toArabicDigits(ayah.number)}${page == null ? '' : ' • صفحة ${toArabicDigits(page!)}'}',
-                style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, fontWeight: FontWeight.w700, color: MushafPalette.goldDark),
-              ),
-            ],
-          ),
+    return InkWell(
+      onTap: onTap,
+      child: Ink(
+        padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
+        decoration: _entry(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(ayah.text, maxLines: 3, overflow: TextOverflow.ellipsis, textAlign: TextAlign.justify, style: const TextStyle(fontFamily: 'AmiriQuran', fontSize: 21, height: 1.8, color: MushafPalette.ink)),
+            const SizedBox(height: 4),
+            Text(
+              '${surah == null ? '' : 'سورة ${surah!.nameAr} • '}الآية ${toArabicDigits(ayah.number)}${page == null ? '' : ' • صفحة ${toArabicDigits(page!)}'}',
+              style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, fontWeight: FontWeight.w700, color: MushafPalette.rubric),
+            ),
+          ],
         ),
       ),
-    );
-  }
-}
-
-class _NumberBadge extends StatelessWidget {
-  const _NumberBadge({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 44,
-      height: 44,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: MushafPalette.greenDeep,
-        border: Border.all(color: MushafPalette.gold, width: 1.6),
-      ),
-      child: Text(label, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 15, fontWeight: FontWeight.w800, color: MushafPalette.goldLight)),
     );
   }
 }

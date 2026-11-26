@@ -1,4 +1,4 @@
-"""Locks the 'Royal Emerald & Illuminated Gold' contract (hex tokens, no stray colours, clean Arabic UI)."""
+"""Locks the 'Manuscript' contract (parchment, ink-green, antique gold) (hex tokens, no stray colours, clean Arabic UI)."""
 import pathlib
 import re
 import unittest
@@ -13,8 +13,9 @@ def read(p):
 class DesignTokens(unittest.TestCase):
     def test_locked_hex_tokens(self):
         colors = read("lib/core/theme/rafiq_colors.dart").upper()
-        for hx in ("0D2618", "081C12", "133322", "19402B", "1A3E2A", "DFB45A", "F0CB77", "B88933", "0B1F14",
-                   "F5F1E6", "B8C7BD", "7E9687", "2FE08A", "F3C969", "FF4B4B", "ECC36B", "D4A449", "102E1E", "0A1E13"):
+        for hx in ("F4E7BF", "0C3B2D", "FBF1D3", "FFF8E2", "C9B173", "A97B1A", "E3B64D", "80580F", "1F1707",
+                   "20190D", "4C4531", "7B7059", "0A8043", "B35F00", "C21F1F", "EDC56E", "D1A245", "FAEFC9", "EBD79A",
+                   "14543F", "F3DC9A", "8C2B1F"):
             self.assertIn("FF" + hx, colors, hx)
 
     def test_no_hardcoded_colours_outside_the_theme(self):

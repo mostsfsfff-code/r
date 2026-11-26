@@ -6,6 +6,8 @@ import '../../core/database/database_providers.dart';
 import '../../core/database/models.dart';
 import '../../core/profile/last_read.dart';
 import '../../core/tajweed/arabic_text.dart';
+import '../../core/theme/app_motion.dart';
+import '../../core/theme/mushaf_ornaments.dart';
 import '../../core/theme/mushaf_palette.dart';
 import '../memorize_engine/widgets/accuracy_sheet.dart';
 import '../memorize_engine/widgets/mushaf_chrome.dart';
@@ -76,6 +78,7 @@ class SurahIndexScreen extends ConsumerWidget {
   }
 }
 
+/// "Continue reading": a small bound plate (ink-green, gold keyline) with the page number in a rosette.
 class _ResumeCard extends StatelessWidget {
   const _ResumeCard({required this.surah, required this.page, required this.onTap});
 
@@ -87,31 +90,37 @@ class _ResumeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12, top: 2),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Ink(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(colors: <Color>[MushafPalette.greenDeep, MushafPalette.greenMid]),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: MushafPalette.gold, width: 1.4),
-          ),
-          child: Row(
-            children: <Widget>[
-              const Icon(Icons.bookmark_rounded, color: MushafPalette.gold, size: 30),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    const Text('تابع القراءة', style: TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: MushafPalette.goldLight)),
-                    Text('الصفحة ${toArabicDigits(page)} • سورة ${surah.nameAr}', style: const TextStyle(fontFamily: 'Amiri', fontSize: 23, fontWeight: FontWeight.w700, color: MushafPalette.white)),
-                  ],
-                ),
+      child: PressScale(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Ink(
+            decoration: BoxDecoration(
+              color: MushafPalette.greenDeep,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: MushafPalette.gold, width: 1.5),
+            ),
+            child: Container(
+              margin: const EdgeInsets.all(3.5),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(9), border: Border.all(color: MushafPalette.goldLight.withValues(alpha: 0.4), width: 0.8)),
+              child: Row(
+                children: <Widget>[
+                  AyahRosette(label: toArabicDigits(page), height: 54, wide: page > 99),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const Text('تابع القراءة', style: TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: MushafPalette.goldLight)),
+                        Text('سورة ${surah.nameAr}', style: const TextStyle(fontFamily: 'Amiri', fontSize: 25, height: 1.25, fontWeight: FontWeight.w700, color: MushafPalette.white)),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_left_rounded, color: MushafPalette.gold),
+                ],
               ),
-              const Icon(Icons.chevron_left_rounded, color: MushafPalette.gold),
-            ],
+            ),
           ),
         ),
       ),

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -20,7 +23,10 @@ import '../../core/theme/mushaf_palette.dart';
 import 'widgets/mushaf_chrome.dart';
 import 'widgets/recitation_widgets.dart';
 import '../mistakes/mistake_log_screen.dart';
+import '../mushaf/ayah_info_sheet.dart';
 import '../mushaf/mushaf_page_layout.dart';
+import '../mushaf/page_physics.dart';
+import '../mushaf/page_prefetch.dart';
 import '../mushaf/mushaf_reader_frame.dart';
 import '../mistakes/mistakes_here.dart';
 
@@ -54,6 +60,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
   int _shownPage = 1;
   final GlobalKey _curWordKey = GlobalKey();
   String _followed = '';
+  int? _pressedAyah;
 
   @override
   void initState() {
@@ -147,8 +154,13 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
             ],
             pageBuilder: (BuildContext context, double fontScale) => PageView.builder(
               controller: _pager,
+              physics: const MushafPagePhysics(),
+              allowImplicitScrolling: true,
               itemCount: _lastPage - _firstPage + 1,
-              onPageChanged: (int i) => _shownPage = _firstPage + i,
+              onPageChanged: (int i) {
+                _shownPage = _firstPage + i;
+                _warmAround(_shownPage, mushaf);
+              },
               itemBuilder: (BuildContext context, int i) => _page(context, c, mushaf, _firstPage + i, memorize, fontScale),
             ),
             bottom: MushafMiniDock(controller: c),
@@ -178,7 +190,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
       return const _Note(Icons.touch_app_rounded, 'اضغط على أي كلمة ملوّنة أو مظلّلة لمعرفة السبب');
     }
     if (untouched) {
-      return _Note(Icons.mic_none_rounded, memorize ? 'الكلمات مخفية: اقرأها من حفظك لتنكشف • المس رقم آية لتبدأ منها' : 'اقرأ بصوتك وستتلوّن الكلمات • المس رقم آية لتبدأ منها');
+      return _Note(Icons.mic_none_rounded, memorize ? 'الكلمات مخفية: اقرأها من حفظك لتنكشف • اضغط مطوّلًا على آية لمعلوماتها' : 'اقرأ بصوتك وستتلوّن الكلمات • اضغط مطوّلًا على آية لمعلوماتها');
     }
     return null;
   }
@@ -263,6 +275,9 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
           lines: lines,
           surahName: (int id) => ref.read(allSurahsProvider).value?[id - 1].nameAr ?? '',
           wordsOf: (int id) => words[id],
+          highlightAyahId: _pressedAyah,
+          // A long press on an ayah of this surah: the ayah is shaded as one band and its information opens.
+          onAyahLongPress: (int id) => _showAyahInfo(c, id),
           wordBuilder: (BuildContext context, int ayahId, int i, String text, double fontSize) {
             if (ayahId ~/ 1000 != widget.surah.id) {
               return Text(text, softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: fontSize, height: 1.5, color: MushafPalette.mutedInk));
@@ -295,20 +310,71 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => c.jumpToAyah(ai),
-              onLongPress: () {
-                final String? note = c.toggleEndAyah(ai);
-                if (note != null) {
-                  ScaffoldMessenger.of(context)
-                    ..clearSnackBars()
-                    ..showSnackBar(SnackBar(content: Text(note)));
-                }
-              },
               child: MushafAyahMedallion(number: number, size: size, current: ai == c.ayahIndex, done: p.complete, isEnd: c.endAyahIndex == ai),
             );
           },
         );
       },
     );
+  }
+
+  /// Measures the words of the pages around [page] ahead of the swipe (the first layout of a page is the costly one).
+  void _warmAround(int page, MushafLines mushaf) {
+    final List<String> words = <String>[];
+    for (int p = math.max(_firstPage, page - 2); p <= math.min(_lastPage, page + 2); p++) {
+      for (final MushafLine l in mushaf.page(p)) {
+        for (final MushafSegment g in l.segments) {
+          if (g.surahId != widget.surah.id || g.ayahNumber > widget.ayahs.length) {
+            continue;
+          }
+          final List<AyahWord> w = widget.ayahs[g.ayahNumber - 1].words;
+          for (int i = g.from; i < g.to && i < w.length; i++) {
+            words.add(w[i].text);
+          }
+        }
+      }
+    }
+    unawaited(warmWordWidths(words));
+  }
+
+  /// What a LONG press on an ayah opens: the ayah is shaded as one band and its information sheet comes up; the actions
+  /// are the ones that matter while reciting (start here, stop here, my mistakes).
+  Future<void> _showAyahInfo(RecitationSessionController c, int ayahId) async {
+    final int ai = ayahId % 1000 - 1;
+    if (ayahId ~/ 1000 != widget.surah.id || ai < 0 || ai >= c.ayahs.length) {
+      return;
+    }
+    final MushafPages? pages = ref.read(mushafPagesProvider).value;
+    setState(() => _pressedAyah = ayahId);
+    await showAyahInfoSheet(
+      context,
+      surah: widget.surah,
+      ayahNumber: ai + 1,
+      page: pages?.pageOf(widget.surah.id, ai + 1) ?? 1,
+      actions: <AyahInfoAction>[
+        AyahInfoAction(label: 'ابدأ من هنا', icon: Icons.mic_rounded, primary: true, onTap: () => c.jumpToAyah(ai)),
+        AyahInfoAction(
+          label: c.endAyahIndex == ai ? 'إلغاء الوقوف' : 'الوقوف هنا',
+          icon: Icons.flag_rounded,
+          onTap: () {
+            final String? note = c.toggleEndAyah(ai);
+            if (note != null && mounted) {
+              ScaffoldMessenger.of(context)
+                ..clearSnackBars()
+                ..showSnackBar(SnackBar(content: Text(note)));
+            }
+          },
+        ),
+        AyahInfoAction(
+          label: 'أخطائي',
+          icon: Icons.history_rounded,
+          onTap: () => showMistakesHere(context, ref, ayahIds: <int>{ayahId}, title: 'الآية ${toArabicDigits(ai + 1)} من سورة ${widget.surah.nameAr}'),
+        ),
+      ],
+    );
+    if (mounted) {
+      setState(() => _pressedAyah = null);
+    }
   }
 
   void _showWordIssues(BuildContext context, RecitationSessionController c, int ai, int i) {
@@ -366,6 +432,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
                           Text(issues[k].category, style: RafiqText.caption.copyWith(color: accent, fontWeight: FontWeight.w700)),
                           const SizedBox(height: 4),
                           Text(issues[k].text, style: RafiqText.body.copyWith(fontSize: 16, height: 1.6)),
+                          if (issues[k].want != null) _ContrastRow(want: issues[k].want!, got: issues[k].got, gotColor: accent),
                           const SizedBox(height: 4),
                           Text(issues[k].tip, style: RafiqText.secondary.copyWith(fontSize: 14, height: 1.6)),
                         ],
@@ -378,6 +445,43 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
           ),
         );
       },
+    );
+  }
+}
+
+/// "Required / heard" pair of a finding, in the Quran font so a bare harakah or a letter pair is unmistakable.
+class _ContrastRow extends StatelessWidget {
+  const _ContrastRow({required this.want, required this.gotColor, this.got});
+
+  final String want;
+  final String? got;
+  final Color gotColor;
+
+  static Widget _chip(String label, String glyph, Color color) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(label, style: RafiqText.caption.copyWith(color: color)),
+        Text(glyph, style: RafiqText.quran.copyWith(fontSize: 30, color: color)),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String? heard = got;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          _chip('المطلوب', want, RafiqColors.wordCorrectText),
+          if (heard != null) ...<Widget>[
+            const SizedBox(width: 28),
+            _chip('سُمع', heard, gotColor),
+          ],
+        ],
+      ),
     );
   }
 }

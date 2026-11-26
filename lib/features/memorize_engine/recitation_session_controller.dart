@@ -14,6 +14,7 @@ import '../../core/profile/hadr_setting.dart';
 import '../../core/profile/sfx_setting.dart';
 import '../../core/profile/tajweed_setting.dart';
 import '../../core/tajweed/mistake_kinds.dart';
+import 'issue_builder.dart';
 import 'word_issue.dart';
 
 /// [tajweed]: the letters were right but a tajweed rule was not (madd, ghunna, ikhfa, qalqala…): shaded yellow, no sound.
@@ -482,119 +483,17 @@ class RecitationSessionController extends ChangeNotifier {
     return sure.isNotEmpty && sure.every((EvidenceNote n) => isTajweedKind(_kindOf(n)));
   }
 
-  static String _mark(String sym) => 'ـ$sym';
-
-  /// Arabic explanation of a v2 tajweed event (null = fall back to the generic vowel/letter wording).
-  WordIssue? _eventIssue(EvidenceNote n, String lead, bool sure) {
-    switch (n.eventKind) {
-      case 'madd':
-        final bool tooShort = n.maddLegal != null && n.maddLegal![0] >= 4;
-        final String legal = n.maddLegal == null
-            ? ''
-            : (n.maddLegal![0] == n.maddLegal![1] ? ' (المطلوب ${n.maddLegal![0]} حركات)' : ' (المطلوب ${n.maddLegal![0]}–${n.maddLegal![1]} حركات)');
-        return WordIssue(
-          category: 'المدّ',
-          text: '$leadمقدار المدّ لا يوافق المطلوب$legal${tooShort ? ' — بدا قصيرًا' : ''}.',
-          tip: 'راجع مقدار المدّ: الطبيعي حركتان، واللازم ست حركات.',
-          hard: sure,
-        );
-      case 'ghunna_ikhfa':
-        return WordIssue(category: 'الإخفاء والغنّة', text: '$leadالإخفاء أو الغنّة لم تُسمع كما ينبغي.', tip: 'أخفِ النون الساكنة/التنوين بغنّة مقدارها حركتان.', hard: sure);
-      case 'nasal_plain':
-        return WordIssue(category: 'الإظهار', text: '$leadحرف النون/الميم نُطق بغنّة زائدة أو إخفاء في موضع إظهار.', tip: 'أظهر الحرف دون غنّة زائدة.', hard: sure);
-      case 'iqlab_shafawi':
-        return WordIssue(category: 'الإقلاب/الإخفاء الشفوي', text: '$leadالإقلاب أو الإخفاء الشفوي لم يُسمع كما ينبغي.', tip: 'اقلب النون ميمًا مخفاة بغنّة، وأطبق الشفتين برفق.', hard: sure);
-      case 'ghunna_shadda':
-        return WordIssue(category: 'الغنّة', text: '$leadغنّة النون/الميم المشدّدة ناقصة.', tip: 'أتمّ الغنّة بمقدار حركتين.', hard: sure);
-      case 'shadda_idgham':
-        return WordIssue(category: 'التشديد/الإدغام', text: '$leadالتشديد أو الإدغام لم يُسمع بوضوح.', tip: 'شدّد الحرف وأدغمه كما في التلاوة.', hard: sure);
-      case 'qalqala':
-        return WordIssue(category: 'القلقلة', text: '$leadالقلقلة لم تُسمع.', tip: 'اقلقل الحرف الساكن (ق ط ب ج د) بنبرة خفيفة.', hard: sure);
-      case 'wasl_vowel':
-        final List<int> r = (n.eventDetail ?? '').runes.toList(); // heard + expected
-        return WordIssue(
-          category: 'الوصل',
-          text: '$leadنطقتَ حركة آخر الكلمة عند الوصل ${r.isNotEmpty ? _mark(String.fromCharCode(r[0])) : ''} والصواب ${r.length > 1 ? _mark(String.fromCharCode(r[1])) : ''}.',
-          tip: 'عند وصل الآية بما بعدها يُنطق آخر حرف بحركته كما في المصحف.',
-          hard: sure,
-        );
-      case 'waqf_vowel':
-        return WordIssue(
-          category: 'الوقف',
-          text: '$leadوقفتَ على آخر الكلمة بالحركة «${_mark(n.eventDetail ?? '')}»، والصواب الوقف بالسكون.',
-          tip: 'عند الوقف على آخر الآية أسكن الحرف الأخير ولا تنطق حركته.',
-          hard: sure,
-        );
-      case 'word_missing':
-        return WordIssue(category: 'الحذف', text: '${lead}لم نسمع هذه الكلمة.', tip: 'أعد قراءتها.', hard: sure);
-      case 'repeat':
-        return WordIssue(category: 'التكرار', text: '${lead}كرّرتَ الكلمة.', tip: 'اقرأ الكلمة مرة واحدة ثم تابع.', hard: sure);
-      case 'sukun':
-        return WordIssue(category: 'السكون', text: '$leadالحرف «${n.sym}» ساكن لكنه نُطق متحرّكًا.', tip: 'أسكن الحرف دون حركة.', hard: sure);
-    }
-    return null;
-  }
-
-  List<WordIssue> _issuesFor(WordVerdict w) {
-    final List<WordIssue> out = <WordIssue>[];
-    for (final EvidenceNote n in w.notes) {
-      final bool sure = n.tier == Tier.error;
-      final String lead = sure ? '' : 'غير حاسم: ';
-      final WordIssue? ev = _eventIssue(n, lead, sure);
-      if (ev != null) {
-        out.add(ev);
-        continue;
-      }
-      switch (n.cls) {
-        case 'vowel':
-          out.add(WordIssue(
-            category: 'الحركة',
-            text: n.decoded == null
-                ? '$leadلم تُسمع الحركة ${_mark(n.sym)} كما ينبغي.'
-                : '$leadالمتوقع ${_mark(n.sym)} وسُمع ${_mark(n.decoded!)}.',
-            tip: 'أعد الكلمة وانتبه لحركة الحرف.',
-            hard: sure,
-          ));
-        case 'madd':
-          out.add(WordIssue(
-            category: 'المدّ',
-            text: '$leadطول المدّ خارج المدى المسموح.',
-            tip: 'راجع مقدار المدّ في هذه الكلمة.',
-            hard: sure,
-          ));
-        case 'ghunna':
-          out.add(WordIssue(
-            category: 'الغنّة',
-            text: '$leadالغنّة لم تُسمع بالمقدار المطلوب.',
-            tip: 'أعد الكلمة مع إظهار الغنّة.',
-            hard: sure,
-          ));
-        default:
-          out.add(WordIssue(
-            category: 'الحرف',
-            text: n.decoded == null
-                ? '$leadلم يُسمع الحرف «${n.sym}» كما ينبغي.'
-                : '$leadالمتوقع «${n.sym}» وسُمع «${n.decoded}».',
-            tip: 'أعد الكلمة ببطء ووضوح.',
-            hard: sure,
-          ));
-      }
-    }
-    if (out.isEmpty) {
-      out.add(const WordIssue(
-        category: 'ملاحظة',
-        text: 'لاحظنا اختلافًا في نطق هذه الكلمة.',
-        tip: 'أعد قراءتها ببطء ووضوح.',
-      ));
-    }
-    return out;
-  }
+  /// The reciter-facing findings of one word, built from the evidence that produced its verdict (see issue_builder.dart).
+  List<WordIssue> _issuesFor(WordVerdict w) => buildWordIssues(w.notes);
 
   /// All words of the current ayah have a verdict on screen and the last one was reached.
   bool _everyWordDecided() {
     final AyahProgress p = _cur;
+    // Hadr: a quick-window "correct" is NOT a decision. Handing over on it cancelled the full-context pass, so every word that sounded
+    // plausible in the short window was accepted for good (the "listens to anyone" bug). Wait for the verified verdict instead.
     return p.lastWordIdx == p.statuses.length - 1 &&
-        Iterable<int>.generate(p.statuses.length).every((int i) => p.statuses[i] != WordStatus.pending || p.quickOk[i] != null);
+        Iterable<int>.generate(p.statuses.length)
+            .every((int i) => p.statuses[i] != WordStatus.pending || (!_hadr && p.quickOk[i] != null));
   }
 
   /// Seamless hand-over: the reciter keeps speaking, the next ayah's session starts at once (no stop, no final pass).

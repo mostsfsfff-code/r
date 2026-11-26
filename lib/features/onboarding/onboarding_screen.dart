@@ -457,17 +457,11 @@ class _IntroStepState extends State<_IntroStep>
                 opacity: _logoFade,
                 child: Container(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(40),
-                    boxShadow: const <BoxShadow>[
-                      BoxShadow(
-                        color: RafiqColors.goldHairlineStrong,
-                        blurRadius: 40,
-                        spreadRadius: 2,
-                      ),
-                    ],
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: RafiqColors.goldPrimary, width: 1.5),
                   ),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(40),
+                    borderRadius: BorderRadius.circular(11),
                     child: Image.asset(
                       'assets/images/logo.png',
                       width: 170,

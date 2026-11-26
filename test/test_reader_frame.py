@@ -50,11 +50,15 @@ class ReaderFrame(unittest.TestCase):
         self.assertIn("edgeToEdge", FRAME)  # restored on dispose and when the bars come back
 
     def test_words_do_not_swallow_the_page_tap(self):
-        # reading page: a word has a long press (ayah sheet) but NO onTap, so a short tap reaches the frame
+        # reading page: a word has NO onTap (a short tap reaches the frame); the LONG press is taken by the layout, on the
+        # whole ayah (words and gaps), and opens the ayah information
         i = READ.index("wordBuilder:")
         word = READ[i:READ.index("markerBuilder:", i)]
-        self.assertIn("onLongPress", word)
         self.assertNotIn("onTap", word)
+        self.assertNotIn("onLongPress", word)
+        self.assertIn("onAyahLongPress", READ)
+        self.assertIn("onAyahLongPress", LAYOUT)
+        self.assertIn("showAyahInfoSheet", READ)
         # recitation page: only a word that has something to explain takes the tap
         self.assertIn("onTap: flagged ?", REC)
 
@@ -86,3 +90,28 @@ class ReaderFrame(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConstantPageBox(unittest.TestCase):
+    """The page never changes size: the bars float OVER it with a half-transparent background."""
+
+    def test_page_box_is_constant_and_bars_overlay(self):
+        self.assertNotIn("AnimatedPadding", FRAME)
+        self.assertIn("_barAlpha", FRAME)
+        self.assertIn("withValues(alpha: _barAlpha", FRAME)
+        self.assertIn("final double topPad = _safeTop * 0.6 + 4;", FRAME)
+        # the padding of the page does not depend on whether the bars are shown
+        i = FRAME.index("final double topPad")
+        self.assertNotIn("_chrome", FRAME[i:i + 120])
+
+    def test_ayah_is_one_continuous_band_with_long_press(self):
+        self.assertIn("class _AyahRun", LAYOUT)
+        self.assertIn("HitTestBehavior.opaque", LAYOUT)
+        self.assertIn("highlightAyahId", LAYOUT)
+
+    def test_paging_is_prepared_ahead(self):
+        self.assertIn("allowImplicitScrolling: true", READ)
+        self.assertIn("prefetchPagesAround", READ)
+        self.assertIn("MushafPagePhysics", READ)
+        db = read("lib/core/database/database_providers.dart")
+        self.assertIn("pageAyahsProvider = FutureProvider.family", db)

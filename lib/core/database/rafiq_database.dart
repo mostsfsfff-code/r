@@ -325,6 +325,27 @@ WHERE a.surah_id = ?
     return result;
   }
 
+  /// Mastery, attempts and last practice of one ayah ([AyahStanding.none] when it was never practised).
+  Future<AyahStanding> getAyahStanding(int ayahId) async {
+    final Database db = _requireDb();
+    final List<Map<String, Object?>> rows = await db.query(
+      'memorization_progress',
+      columns: <String>['mastery', 'attempts', 'last_practiced'],
+      where: 'ayah_id = ?',
+      whereArgs: <Object?>[ayahId],
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      return AyahStanding.none;
+    }
+    final Object? last = rows.first['last_practiced'];
+    return AyahStanding(
+      mastery: (rows.first['mastery'] as num).toInt(),
+      attempts: (rows.first['attempts'] as num).toInt(),
+      lastPracticed: last is num ? DateTime.fromMillisecondsSinceEpoch(last.toInt()) : null,
+    );
+  }
+
   // ---------------------------------------------------------------- writes
 
   Future<void> recordAyahResult({

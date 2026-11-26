@@ -20,6 +20,7 @@ import '../memorize_engine/widgets/recitation_widgets.dart';
 import '../mistakes/mistake_log_screen.dart';
 import '../mistakes/mistakes_here.dart';
 import '../mushaf/mushaf_page_layout.dart';
+import '../mushaf/page_physics.dart';
 import '../mushaf/mushaf_reader_frame.dart';
 import 'memorize_flow.dart';
 
@@ -283,6 +284,8 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
               ],
               pageBuilder: (BuildContext context, double fontScale) => PageView.builder(
                 controller: _pager,
+                physics: const MushafPagePhysics(),
+                allowImplicitScrolling: true,
                 itemCount: _lastPage - _firstPage + 1,
                 onPageChanged: (int i) => _shownPage = _firstPage + i,
                 itemBuilder: (BuildContext context, int i) => _page(context, mushaf, _firstPage + i, s, fontScale),

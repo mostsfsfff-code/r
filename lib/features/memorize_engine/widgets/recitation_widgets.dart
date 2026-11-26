@@ -106,7 +106,7 @@ class WordChip extends StatelessWidget {
         break;
       case WordStatus.pending:
         if (isCurrent) {
-          color = paper ? MushafPalette.current : RafiqColors.goldLight;
+          color = paper ? MushafPalette.current : RafiqColors.goldDeep;
         }
         break;
     }

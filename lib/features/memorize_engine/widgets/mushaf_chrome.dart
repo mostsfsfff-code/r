@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/theme/animated_widgets.dart';
+import '../../../core/theme/mushaf_ornaments.dart';
 import '../../../core/theme/mushaf_palette.dart';
 import '../recitation_session_controller.dart';
 import 'recitation_widgets.dart';
 
-/// Emerald header with a curved lower edge: back arrow, the surah banner, tools, and "الآية x من y".
+/// The bound head of a screen: a flat ink-green plate edged by a gold double rule, with the surah title in an illuminated
+/// cartouche between the back arrow and the tools, and a line of text under it.
 class MushafHeader extends StatelessWidget {
   const MushafHeader({
     super.key,
@@ -28,60 +30,35 @@ class MushafHeader extends StatelessWidget {
     final double top = MediaQuery.of(context).padding.top;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
-      child: ClipPath(
-        clipper: _ArcClipper(bottom: true),
-        child: Container(
-          padding: EdgeInsets.fromLTRB(8, top + 8, 8, 30),
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.greenDeep, MushafPalette.greenMid]),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Row(
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.greenDeep, MushafPalette.greenMid]),
+        ),
+        child: Stack(
+          children: <Widget>[
+            Padding(
+              padding: EdgeInsets.fromLTRB(8, top + 8, 8, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  if (onBack != null) IconButton(tooltip: 'رجوع', onPressed: onBack, icon: const Icon(Icons.arrow_forward_rounded, color: MushafPalette.white, size: 28)) else const SizedBox(width: 12),
-                  Expanded(child: _Banner(name: surahName, prefix: bannerPrefix)),
-                  Row(mainAxisSize: MainAxisSize.min, children: actions),
+                  Row(
+                    children: <Widget>[
+                      if (onBack != null) IconButton(tooltip: 'رجوع', onPressed: onBack, icon: const Icon(Icons.arrow_forward_rounded, color: MushafPalette.white, size: 28)) else const SizedBox(width: 12),
+                      Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: SurahTitleBand(name: surahName, prefix: bannerPrefix, height: 46))),
+                      Row(mainAxisSize: MainAxisSize.min, children: actions),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    subtitle,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, color: MushafPalette.goldLight.withValues(alpha: 0.92), fontWeight: FontWeight.w600),
+                  ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Text(
-                '◆ $subtitle ◆',
-                style: const TextStyle(fontFamily: 'Tajawal', fontSize: 14, color: MushafPalette.goldLight, fontWeight: FontWeight.w600),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Banner extends StatelessWidget {
-  const _Banner({required this.name, required this.prefix});
-
-  final String name;
-  final String prefix;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 6),
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      decoration: BoxDecoration(
-        color: MushafPalette.greenDeep,
-        borderRadius: BorderRadius.circular(40),
-        border: Border.all(color: MushafPalette.gold, width: 1.6),
-      ),
-      child: Container(
-        margin: const EdgeInsets.all(3),
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(36), border: Border.all(color: MushafPalette.gold.withValues(alpha: 0.55))),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text('$prefix$name', style: const TextStyle(fontFamily: 'Amiri', fontSize: 30, height: 1.25, color: MushafPalette.goldLight, fontWeight: FontWeight.w700)),
+            ),
+            const Positioned(left: 0, right: 0, bottom: 0, height: 5, child: CustomPaint(painter: MushafDoubleRulePainter(fromTop: false))),
+          ],
         ),
       ),
     );
@@ -149,14 +126,15 @@ class MushafDockShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipPath(
-      clipper: const _ArcClipper(bottom: false),
-      child: Container(
-        padding: EdgeInsets.fromLTRB(14, 30, 14, 12 + MediaQuery.of(context).padding.bottom),
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.greenMid, MushafPalette.greenDeep]),
-        ),
-        child: child,
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.greenMid, MushafPalette.greenDeep]),
+      ),
+      child: Stack(
+        children: <Widget>[
+          Padding(padding: EdgeInsets.fromLTRB(14, 16, 14, 12 + MediaQuery.of(context).padding.bottom), child: child),
+          const Positioned(left: 0, right: 0, top: 0, height: 5, child: CustomPaint(painter: MushafDoubleRulePainter(fromTop: true))),
+        ],
       ),
     );
   }
@@ -179,13 +157,15 @@ class MushafDock extends StatelessWidget {
       dot = snr >= 18 ? MushafPalette.correct : (snr >= 8 ? MushafPalette.doubt : MushafPalette.wrong);
     }
     final List<double> idle = List<double>.filled(9, 0.14);
-    return ClipPath(
-      clipper: _ArcClipper(bottom: false),
-      child: Container(
-        padding: EdgeInsets.fromLTRB(10, 30, 10, 10 + bottom),
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.greenMid, MushafPalette.greenDeep]),
-        ),
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.greenMid, MushafPalette.greenDeep]),
+      ),
+      child: Stack(
+        children: <Widget>[
+          const Positioned(left: 0, right: 0, top: 0, height: 5, child: CustomPaint(painter: MushafDoubleRulePainter(fromTop: true))),
+          Container(
+        padding: EdgeInsets.fromLTRB(10, 14, 10, 10 + bottom),
         child: Directionality(
           textDirection: TextDirection.ltr,
           child: Row(
@@ -214,6 +194,7 @@ class MushafDock extends StatelessWidget {
             ],
           ),
         ),
+        ],
       ),
     );
   }
@@ -299,87 +280,3 @@ class _Pill extends StatelessWidget {
     );
   }
 }
-
-/// Curved edge: convex bottom for the header, concave top for the dock.
-class _ArcClipper extends CustomClipper<Path> {
-  const _ArcClipper({required this.bottom});
-
-  final bool bottom;
-
-  @override
-  Path getClip(Size size) {
-    const double r = 22;
-    final Path p = Path();
-    if (bottom) {
-      p.lineTo(0, size.height - r);
-      p.quadraticBezierTo(size.width / 2, size.height + r * 0.4, size.width, size.height - r);
-      p.lineTo(size.width, 0);
-    } else {
-      p.moveTo(0, r);
-      p.quadraticBezierTo(size.width / 2, -r * 0.4, size.width, r);
-      p.lineTo(size.width, size.height);
-      p.lineTo(0, size.height);
-    }
-    p.close();
-    return p;
-  }
-
-  @override
-  bool shouldReclip(covariant _ArcClipper old) => old.bottom != bottom;
-}
-
-/// Tools sheet: the two judging switches, kept off the reading page.
-void showRecitationSettings(BuildContext context, RecitationSessionController controller) {
-  showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: MushafPalette.paperTop,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-    builder: (BuildContext sheetContext) {
-      return AnimatedBuilder(
-        animation: controller,
-        builder: (BuildContext context, Widget? _) {
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(color: MushafPalette.goldDark.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(4)))),
-                  const SizedBox(height: 14),
-                  const Text('إعدادات التلاوة', style: TextStyle(fontFamily: 'Amiri', fontSize: 24, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
-                  const SizedBox(height: 6),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeColor: MushafPalette.greenMid,
-                    value: controller.tajweedEnabled,
-                    onChanged: controller.setTajweedEnabled,
-                    title: const Text('رصد أحكام التجويد', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),
-                    subtitle: Text(controller.tajweedEnabled ? 'مفعّل: الحروف والحركات والأحكام' : 'متوقف: الحروف والحركات فقط', style: const TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeColor: MushafPalette.greenMid,
-                    value: controller.hadrEnabled,
-                    onChanged: controller.setHadrEnabled,
-                    title: const Text('حدر', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),
-                    subtitle: Text(controller.hadrEnabled ? 'مفعّل: تُرصد الحروف والكلمات فقط (حذف وتكرار وإبدال)' : 'للقراءة السريعة جدًا. متوقف: الوضع العادي', style: const TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeColor: MushafPalette.greenMid,
-                    value: controller.sfxEnabled,
-                    onChanged: controller.setSfxEnabled,
-                    title: const Text('أصوات التطبيق', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),
-                    subtitle: Text(controller.sfxEnabled ? 'مفعّلة: صوت للميكروفون وصوت عند الخطأ (أخطاء التجويد صامتة)' : 'متوقفة: لا أصوات', style: const TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      );
-    },
-  );
-}
-

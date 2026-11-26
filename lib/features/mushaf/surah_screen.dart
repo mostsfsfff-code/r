@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,11 +10,14 @@ import '../../core/database/database_providers.dart';
 import '../../core/database/models.dart';
 import '../../core/profile/last_read.dart';
 import '../../core/tajweed/arabic_text.dart';
-import '../../core/tajweed/tajweed_rule.dart';
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/mushaf_palette.dart';
 import '../memorize_engine/recitation_screen.dart';
 import 'mushaf_page_layout.dart';
+import 'ayah_info_sheet.dart';
 import 'mushaf_reader_frame.dart';
+import 'page_prefetch.dart';
+import 'page_physics.dart';
 import 'surah_picker.dart';
 import '../memorize_guide/memorize_setup_screen.dart';
 import '../mistakes/mistakes_here.dart';
@@ -36,18 +41,36 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
   late final PageController _pages = PageController(initialPage: widget.initialPage - 1);
   late int _page = widget.initialPage;
   late int? _mark = widget.highlightAyahId;
+  int? _pressed;
+  Timer? _saveTimer;
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
     LastRead.save(_page);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(prefetchPagesAround(context, _page, stillWanted: () => mounted));
+      }
+    });
   }
 
   @override
   void dispose() {
+    _saveTimer?.cancel();
+    LastRead.save(_page);
     _pages.dispose();
     super.dispose();
+  }
+
+  /// Saves the page the reader rests on, not every page that flashes by during a fast swipe.
+  void _onPageChanged(int i) {
+    final int page = i + 1;
+    setState(() => _page = page);
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 600), () => LastRead.save(page));
+    unawaited(prefetchPagesAround(context, page, stillWanted: () => mounted && _page == page));
   }
 
   Future<void> _openIndex(MushafPages pages, List<Surah> all) async {
@@ -57,7 +80,11 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
     }
     final int page = pages.pageOf(t.surahId, t.ayah ?? 1);
     setState(() => _mark = t.ayah == null ? null : MushafPages.ayahId(t.surahId, t.ayah!));
-    _pages.jumpToPage(page - 1);
+    if ((page - _page).abs() <= 3 && !reduceMotion(context)) {
+      await _pages.animateToPage(page - 1, duration: const Duration(milliseconds: 420), curve: Curves.easeOutCubic);
+    } else {
+      _pages.jumpToPage(page - 1);
+    }
   }
 
   Future<void> _openSession(Surah surah, EvaluationMode mode, int startIndex) async {
@@ -85,70 +112,33 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
     }
   }
 
-  void _showAyahSheet(Surah surah, Ayah ayah, int page) {
-    setState(() => _mark = ayah.id);
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: MushafPalette.paperTop,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      builder: (BuildContext sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(color: MushafPalette.goldDark.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(4)))),
-                const SizedBox(height: 14),
-                Text('سورة ${surah.nameAr} • الآية ${toArabicDigits(ayah.number)} • صفحة ${toArabicDigits(page)}', style: const TextStyle(fontFamily: 'Amiri', fontSize: 21, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
-                const SizedBox(height: 10),
-                Text(ayah.text, textAlign: TextAlign.justify, style: const TextStyle(fontFamily: 'AmiriQuran', fontSize: 24, height: 2, color: MushafPalette.ink)),
-                const SizedBox(height: 10),
-                FutureBuilder<List<Ayah>>(
-                  future: ref.read(surahAyahsProvider(surah.id).future),
-                  builder: (BuildContext context, AsyncSnapshot<List<Ayah>> snap) {
-                    final List<Ayah>? all = snap.data;
-                    if (all == null) {
-                      return const SizedBox(height: 32);
-                    }
-                    final Set<TajweedRule> rules = <TajweedRule>{};
-                    for (final AyahWord w in all[ayah.number - 1].words) {
-                      rules.addAll(w.rules);
-                    }
-                    return Wrap(spacing: 8, runSpacing: 8, children: <Widget>[for (final TajweedRule r in rules) Chip(label: Text(r.arabicName))]);
-                  },
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: <Widget>[
-                    Expanded(child: _GoldButton(label: 'تلاوة من هنا', filled: true, onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      _openSession(surah, EvaluationMode.recite, ayah.number - 1);
-                    })),
-                    const SizedBox(width: 10),
-                    Expanded(child: _GoldButton(label: 'هيا نحفظ معاً', filled: false, onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      openMemorizeSetup(context, surahId: surah.id, fromAyah: ayah.number);
-                    })),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                _GoldButton(label: 'أخطائي هنا', filled: false, onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  showMistakesHere(
-                    context,
-                    ref,
-                    ayahIds: <int>{ayah.id},
-                    title: 'الآية ${toArabicDigits(ayah.number)} من سورة ${surah.nameAr}',
-                  );
-                }),
-              ],
-            ),
+  /// A long press on an ayah: the whole ayah is shaded as one band and its information sheet opens; the shading goes when
+  /// the sheet is closed.
+  Future<void> _showAyahInfo(Surah surah, Ayah ayah, int page) async {
+    setState(() => _pressed = ayah.id);
+    await showAyahInfoSheet(
+      context,
+      surah: surah,
+      ayahNumber: ayah.number,
+      page: page,
+      actions: <AyahInfoAction>[
+        AyahInfoAction(label: 'تلاوة من هنا', icon: Icons.mic_rounded, primary: true, onTap: () => _openSession(surah, EvaluationMode.recite, ayah.number - 1)),
+        AyahInfoAction(label: 'هيا نحفظ معاً', icon: Icons.school_rounded, onTap: () => openMemorizeSetup(context, surahId: surah.id, fromAyah: ayah.number)),
+        AyahInfoAction(
+          label: 'أخطائي',
+          icon: Icons.history_rounded,
+          onTap: () => showMistakesHere(
+            context,
+            ref,
+            ayahIds: <int>{ayah.id},
+            title: 'الآية ${toArabicDigits(ayah.number)} من سورة ${surah.nameAr}',
           ),
-        );
-      },
+        ),
+      ],
     );
+    if (mounted) {
+      setState(() => _pressed = null);
+    }
   }
 
   @override
@@ -170,18 +160,19 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
         ],
         pageBuilder: (BuildContext context, double fontScale) => PageView.builder(
           controller: _pages,
+          physics: const MushafPagePhysics(),
+          // The two neighbours are built before the swipe starts, so a fast swipe lands on a finished page.
+          allowImplicitScrolling: true,
           itemCount: MushafPages.pageCount,
-          onPageChanged: (int i) {
-            setState(() => _page = i + 1);
-            LastRead.save(i + 1);
-          },
+          onPageChanged: _onPageChanged,
           itemBuilder: (BuildContext context, int i) => _MushafPageView(
             key: ValueKey<int>(i),
             page: i + 1,
             surahs: all,
-            markId: _mark,
+            markId: _pressed ?? _mark,
+            markColor: _pressed != null ? null : MushafPalette.correct.withValues(alpha: 0.24),
             fontScale: fontScale,
-            onAyahTap: (Ayah a) => _showAyahSheet(all[a.surahId - 1], a, i + 1),
+            onAyahLongPress: (Ayah a) => _showAyahInfo(all[a.surahId - 1], a, i + 1),
           ),
         ),
         bottom: Row(
@@ -239,51 +230,71 @@ class _GoldButton extends StatelessWidget {
   }
 }
 
-/// One printed page, laid out line by line exactly like the Madinah mushaf (see [MushafPageLayout]).
-class _MushafPageView extends ConsumerWidget {
-  const _MushafPageView({super.key, required this.page, required this.surahs, required this.markId, required this.onAyahTap, required this.fontScale});
+/// One printed page, laid out line by line exactly like the Madinah mushaf (see [MushafPageLayout]). Its words are split
+/// once per load of the page, not at every rebuild, and it fades in instead of flashing a spinner.
+class _MushafPageView extends ConsumerStatefulWidget {
+  const _MushafPageView({super.key, required this.page, required this.surahs, required this.markId, required this.markColor, required this.onAyahLongPress, required this.fontScale});
 
   final int page;
   final List<Surah> surahs;
   final int? markId;
-  final ValueChanged<Ayah> onAyahTap;
+  final Color? markColor;
+  final ValueChanged<Ayah> onAyahLongPress;
   final double fontScale;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final AsyncValue<List<Ayah>> async = ref.watch(pageAyahsProvider(page));
+  ConsumerState<_MushafPageView> createState() => _MushafPageViewState();
+}
+
+class _MushafPageViewState extends ConsumerState<_MushafPageView> {
+  List<Ayah>? _source;
+  Map<int, Ayah> _byId = const <int, Ayah>{};
+  Map<int, List<String>> _words = const <int, List<String>>{};
+
+  void _index(List<Ayah> ayahs) {
+    if (identical(ayahs, _source)) {
+      return;
+    }
+    _source = ayahs;
+    _byId = <int, Ayah>{for (final Ayah a in ayahs) a.id: a};
+    _words = <int, List<String>>{for (final Ayah a in ayahs) a.id: splitAyahWords(a.text)};
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AsyncValue<List<Ayah>> async = ref.watch(pageAyahsProvider(widget.page));
     final MushafLines? lines = ref.watch(mushafLinesProvider).value;
     final List<Ayah>? ayahs = async.value;
     if (async.hasError) {
       return const Center(child: Text('تعذّر تحميل الصفحة.'));
     }
     if (ayahs == null || lines == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const SizedBox.expand();
     }
-    final Map<int, Ayah> byId = <int, Ayah>{for (final Ayah a in ayahs) a.id: a};
-    final Map<int, List<String>> words = <int, List<String>>{for (final Ayah a in ayahs) a.id: splitAyahWords(a.text)};
-    return MushafPageLayout(
-      page: page,
-      fontScale: fontScale,
-      lines: lines.page(page),
-      surahName: (int id) => surahs[id - 1].nameAr,
-      wordsOf: (int id) => words[id],
-      wordBuilder: (BuildContext context, int ayahId, int index, String text, double fontSize) {
-        final bool marked = markId == ayahId;
-        // A short tap on a word is a tap on the page (the frame hides / shows the bars); a long press opens the ayah sheet.
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onLongPress: () => onAyahTap(byId[ayahId]!),
-          child: Container(
-            color: marked ? MushafPalette.correct.withValues(alpha: 0.22) : null,
-            child: Text(text, softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: fontSize, height: 1.5, color: MushafPalette.ink)),
-          ),
-        );
-      },
-      markerBuilder: (BuildContext context, int ayahId, double size) => GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => onAyahTap(byId[ayahId]!),
-        child: MushafAyahMedallion(number: ayahId % 1000, size: size, marked: markId == ayahId),
+    _index(ayahs);
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 160),
+      builder: (BuildContext context, double t, Widget? child) => Opacity(opacity: t, child: child),
+      child: MushafPageLayout(
+        page: widget.page,
+        fontScale: widget.fontScale,
+        lines: lines.page(widget.page),
+        surahName: (int id) => widget.surahs[id - 1].nameAr,
+        wordsOf: (int id) => _words[id],
+        highlightAyahId: widget.markId,
+        highlightColor: widget.markColor,
+        // A short tap on the page hides / shows the bars (the frame); a LONG press on an ayah opens its information.
+        onAyahLongPress: (int id) {
+          final Ayah? a = _byId[id];
+          if (a != null) {
+            widget.onAyahLongPress(a);
+          }
+        },
+        wordBuilder: (BuildContext context, int ayahId, int index, String text, double fontSize) {
+          return Text(text, softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: fontSize, height: 1.5, color: MushafPalette.ink));
+        },
+        markerBuilder: (BuildContext context, int ayahId, double size) => MushafAyahMedallion(number: ayahId % 1000, size: size, marked: widget.markId == ayahId),
       ),
     );
   }

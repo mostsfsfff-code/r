@@ -177,7 +177,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                         child: const Text(
                           'متابعة بدون التصحيح الصوتي',
                           maxLines: 1,
-                          style: TextStyle(color: RafiqColors.goldPrimary, fontWeight: FontWeight.w700),
+                          style: TextStyle(color: RafiqColors.inkGreenSoft, fontWeight: FontWeight.w700),
                         ),
                       ),
                     ],
@@ -192,7 +192,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
   }
 }
 
-/// 6 dp rounded track with a gold bar and a soft glow; indeterminate while the percentage is unknown.
+/// 6 dp rounded track with an ink-green bar; indeterminate while the percentage is unknown.
 class _SetupProgress extends StatelessWidget {
   const _SetupProgress({required this.value});
 
@@ -204,14 +204,13 @@ class _SetupProgress extends StatelessWidget {
       height: 6,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(3),
-        boxShadow: const <BoxShadow>[BoxShadow(color: RafiqColors.goldHairline, blurRadius: 10)],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(3),
         child: LinearProgressIndicator(
           value: value,
           minHeight: 6,
-          color: RafiqColors.goldPrimary,
+          color: RafiqColors.inkGreenSoft,
           backgroundColor: RafiqColors.progressTrack,
         ),
       ),
@@ -233,7 +232,7 @@ class _ErrorCard extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: RafiqColors.surfaceCard,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: RafiqColors.goldHairline),
       ),
       child: Column(

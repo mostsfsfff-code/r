@@ -2,11 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'islamic_pattern.dart' show starPath;
 import 'rafiq_colors.dart';
 
-/// Every screen sits on this: vertical gradient (#102E1E at the top centre fading to #0A1E13 at the edges)
-/// under a crisp 8-fold star lattice (#1A3E2A at 35 %, 1 px). The lattice is painted once.
+/// Every screen sits on this: warm paper, a little darker toward the edges (the way a page ages from its margins), with
+/// a fine fibre grain. The grain is deterministic and painted once.
 class RafiqBackground extends StatelessWidget {
   const RafiqBackground({super.key, required this.child});
 
@@ -17,15 +16,15 @@ class RafiqBackground extends StatelessWidget {
     return DecoratedBox(
       decoration: const BoxDecoration(
         gradient: RadialGradient(
-          center: Alignment(0, -1),
-          radius: 1.35,
+          center: Alignment(0, -0.55),
+          radius: 1.25,
           colors: <Color>[RafiqColors.bgGradientTop, RafiqColors.bgGradientEdge],
         ),
       ),
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          const RepaintBoundary(child: CustomPaint(painter: _LatticePainter())),
+          const RepaintBoundary(child: CustomPaint(painter: _GrainPainter())),
           child,
         ],
       ),
@@ -33,32 +32,23 @@ class RafiqBackground extends StatelessWidget {
   }
 }
 
-class _LatticePainter extends CustomPainter {
-  const _LatticePainter();
-
-  static const double _cell = 84;
+class _GrainPainter extends CustomPainter {
+  const _GrainPainter();
 
   @override
   void paint(Canvas canvas, Size size) {
-    final Paint p = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0
-      ..color = RafiqColors.patternStroke.withValues(alpha: RafiqColors.patternOpacity);
-    final int cols = (size.width / _cell).ceil() + 1;
-    final int rows = (size.height / _cell).ceil() + 1;
-    for (int r = 0; r < rows; r++) {
-      for (int c = 0; c < cols; c++) {
-        final double cx = c * _cell + (r.isOdd ? _cell / 2 : 0);
-        final double cy = r * _cell * 0.86;
-        canvas.drawPath(starPath(cx, cy, _cell * 0.46), p);
-        canvas.drawCircle(Offset(cx, cy), _cell * 0.16, p);
-        final double a = math.pi / 4;
-        canvas.drawLine(
-          Offset(cx + math.cos(a) * _cell * 0.46, cy + math.sin(a) * _cell * 0.46),
-          Offset(cx + math.cos(a) * _cell * 0.62, cy + math.sin(a) * _cell * 0.62),
-          p,
-        );
-      }
+    final math.Random rnd = math.Random(11);
+    final int n = math.min(900, (size.width * size.height / 1100).round());
+    final Paint fibre = Paint()
+      ..strokeWidth = 0.7
+      ..strokeCap = StrokeCap.round;
+    for (int i = 0; i < n; i++) {
+      final double x = rnd.nextDouble() * size.width;
+      final double y = rnd.nextDouble() * size.height;
+      final double len = 2 + rnd.nextDouble() * 5;
+      final double a = rnd.nextDouble() * math.pi;
+      fibre.color = RafiqColors.patternStroke.withValues(alpha: 0.10 + rnd.nextDouble() * 0.16);
+      canvas.drawLine(Offset(x, y), Offset(x + math.cos(a) * len, y + math.sin(a) * len), fibre);
     }
   }
 

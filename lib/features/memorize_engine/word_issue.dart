@@ -6,6 +6,8 @@ class WordIssue {
     required this.text,
     required this.tip,
     this.hard = false,
+    this.want,
+    this.got,
   });
 
   /// Short heading: الحركة، الحرف، المدّ…
@@ -17,6 +19,11 @@ class WordIssue {
   /// How to fix it.
   final String tip;
   final bool hard;
+
+  /// What the reference asks for, written to be shown big (e.g. «كُ»), and what was heard instead («كَ»). Null when the
+  /// finding has no such pair. Always derived from the same evidence that produced the verdict.
+  final String? want;
+  final String? got;
 
   static const List<String> _technicalPrefixes = <String>[
     'تحليل الاحتمالات: ',

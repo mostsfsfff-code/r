@@ -24,6 +24,7 @@ class EvidenceNote {
     this.maddLegal,
     this.eventKind,
     this.eventDetail,
+    this.carrier,
   });
 
   /// Token class: 'vowel' | 'consonant' | 'madd' | ... as produced by the scoring engine.
@@ -38,7 +39,15 @@ class EvidenceNote {
   /// v2 tajweed event ('madd', 'ghunna_ikhfa', 'qalqala', 'sukun', ...) and its detail (alternative heard / timing ratio).
   final String? eventKind;
   final String? eventDetail;
+
+  /// For a vowel note: the letter (QPS symbol) that carries the harakah.
+  final String? carrier;
 }
+
+/// Decisive policy (0.9.2): a full-context verdict never shows a doubt. The gold-set measurement (REPORT_0_9_2_AR.md) found every kind
+/// of doubt to be at most 40% precise, so it is resolved to "correct" and only certain errors are reported. Quick-window (unverified)
+/// verdicts are unchanged: they still say only "correct" or stay pending.
+const bool kDecisiveDoubts = true;
 
 class WordVerdict {
   const WordVerdict({required this.tier, required this.reached, required this.notes, this.verified = false});
@@ -264,6 +273,7 @@ class MuaalemEngine {
       maddLegal: (n[6] as List<Object?>?)?.map((Object? x) => (x! as num).toInt()).toList(),
       eventKind: n.length > 7 ? n[7] as String? : null,
       eventDetail: n.length > 8 ? n[8] as String? : null,
+      carrier: n.length > 9 ? n[9] as String? : null,
     );
   }
 
@@ -337,6 +347,7 @@ const int _reuseExtraSamples = 4800; // at stop, <= 0.3 s unheard audio never ne
 const int _reuseMaxExtraSamples = 16000 * 3; // ... and up to 3 s of it if it is quiet (the usual auto-stop case)
 const double _reuseQuietRatio = 0.15; // RMS of the unheard tail relative to the whole recording
 const int _cropMargin = 8;
+const int _verifyMinNewSamplesHadr = 1600; // hadr: re-verify every 0.1 s of new audio (the hand-over now waits for the verified verdict)
 const int _verifyMinNewSamples = 3200; // the verify worker re-runs when 0.3 s of new audio exists
 const int _lookWords = 3; // words of the NEXT ayah appended to the expected sequence: the last word of an ayah is judged once the reader moves on (no silence needed)
 const int _wordEndBlank = 10; // model frames (0.4 s) of silence after a completed word => it is finished
@@ -887,15 +898,29 @@ class _Worker {
 
   /// One word on the wire: [tier, reached, notes, verified].
   List<Object?> _entry(WordJudgement w, bool isVerified) {
-    // Noisy input: the model cannot be trusted to say "error", so it is capped to "doubt".
-    final Tier shown = (noisy && w.tier == Tier.error) ? Tier.doubt : w.tier;
+    // Decisive policy: in a full-context verdict a doubt token is dropped and the word is "error" only if a token is a certain error.
+    final bool decide = kDecisiveDoubts && isVerified;
+    final Tier base = decide ? (w.tokens.any((TokenEvidence t) => t.tier == Tier.error) ? Tier.error : Tier.ok) : w.tier;
+    // Noisy input: the model cannot be trusted to say "error", so it is capped to "doubt" (the only place a doubt is still shown).
+    final Tier shown = (noisy && base == Tier.error) ? Tier.doubt : base;
     return <Object?>[
       shown.index,
       true,
       <Object?>[
         for (final TokenEvidence t in w.tokens)
-          if (t.tier != Tier.ok)
-            <Object?>[t.cls, t.sym, (noisy && t.tier == Tier.error ? Tier.doubt : t.tier).index, t.decoded, t.alt, t.maddGot, t.maddLegal, t.eventKind, t.eventKind == 'madd' ? (t.eventRatio ?? 0).toStringAsFixed(1) : t.eventAlt],
+          if (t.tier != Tier.ok && !(decide && t.tier == Tier.doubt))
+            <Object?>[
+              t.cls,
+              t.sym,
+              (noisy && t.tier == Tier.error ? Tier.doubt : t.tier).index,
+              t.decoded,
+              t.alt,
+              t.maddGot,
+              t.maddLegal,
+              t.eventKind,
+              t.eventKind == 'madd' ? (t.eventRatio ?? 0).toStringAsFixed(1) : t.eventAlt,
+              t.carrier,
+            ],
       ],
       isVerified,
     ];
@@ -1339,7 +1364,7 @@ Future<void> _pump(_Worker w, SendPort out) async {
         w.update(isFinal: true, finishUs: w.finishUs);
       } else if (w.fullContextRole) {
         // Verify worker: full-context passes back to back on the latest audio (never queued).
-        if (w.samples - w.lastUpdateSamples >= _verifyMinNewSamples) {
+        if (w.samples - w.lastUpdateSamples >= (w.hadr ? _verifyMinNewSamplesHadr : _verifyMinNewSamples)) {
           w.lastUpdateSamples = w.samples;
           w.update(isFinal: false, finishUs: 0, verify: true);
         }
