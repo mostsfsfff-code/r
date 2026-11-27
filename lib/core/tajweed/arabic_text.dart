@@ -187,6 +187,49 @@ List<String> splitAyahWords(String text) {
   return words;
 }
 
+/// Open (staggered) tanween of the Madinah mushaf, used where the tanween is assimilated (idgham / ikhfa).
+const int _openFathatan = 0x08F0;
+const int _openDammatan = 0x08F1;
+const int _openKasratan = 0x08F2;
+
+/// The tanween / small-meem marks exactly as the Madinah mushaf prints them (the source text marks EVERY assimilated tanween with a
+/// small meem, which the font draws as a meem and which the mushaf does not have there):
+///  * izhar tanween: plain tanween (unchanged);
+///  * idgham / ikhfa tanween inside the ayah: OPEN tanween (U+08F0 / 08F1 / 08F2), no meem;
+///  * iqlab (the next word begins with baa): tanween with the small meem (kept);
+///  * the last word of the ayah: plain tanween (the mushaf is printed for the stop).
+/// The noon sakin with a small meem before baa (iqlab) is untouched. Display only: the judging and the tajweed analysis use the
+/// original text.
+List<String> madinahWords(List<String> words) {
+  final List<String> out = <String>[];
+  for (int w = 0; w < words.length; w++) {
+    final bool ayahEnd = w == words.length - 1;
+    final bool iqlab = !ayahEnd && firstSoundLetter(words[w + 1])?.base == ArabicChars.baa;
+    final List<int> u = words[w].runes.toList();
+    final StringBuffer b = StringBuffer();
+    for (int i = 0; i < u.length; i++) {
+      final int c = u[i];
+      final bool tanween = c == ArabicChars.fathatan || c == ArabicChars.dammatan || c == ArabicChars.kasratan;
+      final bool meemFollows = tanween && i + 1 < u.length && (u[i + 1] == 0x06E2 || u[i + 1] == 0x06ED);
+      if (meemFollows && !iqlab) {
+        if (ayahEnd) {
+          b.writeCharCode(c);
+        } else {
+          b.writeCharCode(c == ArabicChars.fathatan ? _openFathatan : (c == ArabicChars.dammatan ? _openDammatan : _openKasratan));
+        }
+        i++; // the small meem is dropped
+        continue;
+      }
+      b.writeCharCode(c);
+    }
+    out.add(b.toString());
+  }
+  return out;
+}
+
+/// [splitAyahWords] with the tanween drawn as in the Madinah mushaf: what every reading / recitation screen shows.
+List<String> splitAyahWordsForDisplay(String text) => madinahWords(splitAyahWords(text));
+
 /// First letter of [word] with its marks (used as a hint in memorization mode).
 /// When the word starts with hamzat wasl, the next letter is included too.
 String firstLetterWithMarks(String word) {

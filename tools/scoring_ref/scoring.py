@@ -269,7 +269,7 @@ NASAL_SYMS = set("نم")
 # kind -> (hard, soft). margin < hard => error ; margin < soft => doubt. None = never an error (weak evidence).
 EVENT_TAU = {   # tajweed-v2 student: hard = below the worst correct margin (23 correct clips incl. 3 owner recordings, 5 chunk levels); soft = 10th percentile of correct margins
     "nasal_plain": (-16.0, -1.4), "ghunna_ikhfa": (-16.0, 1.0), "iqlab_shafawi": (-13.0, 0.0),
-    "ghunna_shadda": (-26.0, -7.7), "shadda_idgham": (None, -2.1), "qalqala": (-11.0, 0.0),
+    "ghunna_shadda": (-26.0, -7.7), "shadda_idgham": (-16.0, -2.1), "qalqala": (-11.0, 0.0),
     "sukun": (-32.0, -6.4),
 }
 EVENT_MESSAGE = {

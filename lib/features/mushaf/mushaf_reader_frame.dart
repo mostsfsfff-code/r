@@ -13,7 +13,7 @@ import '../memorize_engine/widgets/mushaf_chrome.dart';
 /// Height of the slim top bar (below the status bar) and of the slim bottom bar (above the navigation area). They are
 /// constants shared by every screen that uses the frame, so the page box is the same on the reading and the recitation page.
 const double kReaderTopBar = 48;
-const double kReaderBottomBar = 62;
+const double kReaderBottomBar = 80;
 
 /// Builds the mushaf pages for the reader's current text size.
 typedef MushafPageBuilder = Widget Function(BuildContext context, double fontScale);
@@ -335,8 +335,8 @@ class MushafBarMenu extends StatelessWidget {
   }
 }
 
-/// Floating text-size control: smaller / larger buttons, a slider and the current percentage. The page behind it changes as
-/// the slider moves; the choice is saved and used by both the reading page and the recitation page.
+/// Floating text-size control: a big "-" and a big "+" around the current percentage (the default size is 100%). The page behind
+/// it changes at once; the choice is saved and used by both the reading page and the recitation page.
 class _SizePanel extends StatelessWidget {
   const _SizePanel();
 
@@ -346,48 +346,36 @@ class _SizePanel extends StatelessWidget {
       color: MushafPalette.paperTop,
       elevation: 8,
       shadowColor: MushafPalette.shade,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: MushafPalette.goldDark, width: 1.2)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: const BorderSide(color: MushafPalette.goldDark, width: 1.2)),
       child: Directionality(
         textDirection: TextDirection.rtl,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
           child: ValueListenableBuilder<double>(
             valueListenable: ReaderPrefs.fontScale,
             builder: (BuildContext context, double v, Widget? _) {
+              final bool atMin = v <= ReaderPrefs.minScale + 0.001;
+              final bool atMax = v >= ReaderPrefs.maxScale - 0.001;
               return Row(
                 children: <Widget>[
-                  _StepButton(label: 'أ', size: 15, tooltip: 'تصغير', onTap: () => _bump(-ReaderPrefs.step)),
+                  _StepButton(icon: Icons.add_rounded, tooltip: 'تكبير الخط', onTap: atMax ? null : () => _bump(ReaderPrefs.step)),
                   Expanded(
-                    child: SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        trackHeight: 3,
-                        activeTrackColor: MushafPalette.greenMid,
-                        inactiveTrackColor: MushafPalette.goldDark.withValues(alpha: 0.35),
-                        thumbColor: MushafPalette.greenDeep,
-                        overlayColor: MushafPalette.greenMid.withValues(alpha: 0.15),
-                        tickMarkShape: SliderTickMarkShape.noTickMark,
-                      ),
-                      child: Slider(
-                        value: v,
-                        min: ReaderPrefs.minScale,
-                        max: ReaderPrefs.maxScale,
-                        divisions: ((ReaderPrefs.maxScale - ReaderPrefs.minScale) / ReaderPrefs.step).round(),
-                        onChanged: ReaderPrefs.set,
-                        onChangeEnd: (double _) => unawaited(ReaderPrefs.save()),
-                      ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text('${toArabicDigits(ReaderPrefs.percentOf(v))}٪', textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 20, height: 1.1, fontWeight: FontWeight.w800, color: MushafPalette.greenDeep)),
+                        const Text('حجم الخط', style: TextStyle(fontFamily: 'Tajawal', fontSize: 11.5, color: MushafPalette.mutedInk)),
+                      ],
                     ),
                   ),
-                  _StepButton(label: 'أ', size: 24, tooltip: 'تكبير', onTap: () => _bump(ReaderPrefs.step)),
-                  SizedBox(
-                    width: 46,
-                    child: Text('${toArabicDigits((v * 100).round())}٪', textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 13, fontWeight: FontWeight.w800, color: MushafPalette.greenDeep)),
-                  ),
+                  _StepButton(icon: Icons.remove_rounded, tooltip: 'تصغير الخط', onTap: atMin ? null : () => _bump(-ReaderPrefs.step)),
+                  const SizedBox(width: 6),
                   IconButton(
                     tooltip: 'الحجم الافتراضي',
                     padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-                    onPressed: v == 1.0 ? null : () => _bump(1.0 - v),
-                    icon: const Icon(Icons.restart_alt_rounded, size: 20, color: MushafPalette.goldDark),
+                    constraints: const BoxConstraints.tightFor(width: 40, height: 44),
+                    onPressed: (v - ReaderPrefs.baseScale).abs() < 0.005 ? null : () => _bump(ReaderPrefs.baseScale - v),
+                    icon: const Icon(Icons.restart_alt_rounded, size: 24, color: MushafPalette.goldDark),
                   ),
                 ],
               );
@@ -404,22 +392,26 @@ class _SizePanel extends StatelessWidget {
   }
 }
 
+/// A round "+" or "-" button of the size panel (48 dp: easy to hit).
 class _StepButton extends StatelessWidget {
-  const _StepButton({required this.label, required this.size, required this.tooltip, required this.onTap});
+  const _StepButton({required this.icon, required this.tooltip, required this.onTap});
 
-  final String label;
-  final double size;
+  final IconData icon;
   final String tooltip;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
+    return IconButton.filled(
       tooltip: tooltip,
       onPressed: onTap,
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 38, height: 40),
-      icon: Text(label, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: size, height: 1.1, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
+      style: IconButton.styleFrom(
+        backgroundColor: MushafPalette.greenDeep,
+        disabledBackgroundColor: MushafPalette.goldDark.withValues(alpha: 0.25),
+        fixedSize: const Size(48, 48),
+        shape: const CircleBorder(side: BorderSide(color: MushafPalette.gold, width: 1.4)),
+      ),
+      icon: Icon(icon, size: 28, color: MushafPalette.goldLight),
     );
   }
 }

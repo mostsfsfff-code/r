@@ -84,6 +84,23 @@ class EngineVerdict {
   final int nextStartSample;
 }
 
+/// Where in the surah the reader is, found from the first seconds of audio (no expected ayah needed).
+class LocateResult {
+  const LocateResult({required this.sid, required this.found, required this.ayah, required this.word, required this.distance});
+
+  final int sid;
+
+  /// false = the audio could not be matched to the surah (too little speech / noise): start from the beginning of the ayah.
+  final bool found;
+
+  /// 1-based ayah number and 0-based word index where the recitation begins.
+  final int ayah;
+  final int word;
+
+  /// Edit distance of the match over the number of decoded sounds (0 = perfect).
+  final double distance;
+}
+
 /// One worker isolate. 'live' = quick 4 s window passes (cursor + instant green); 'verify' = continuous full-context
 /// passes (authoritative doubts/errors, final verdict). Two isolates run in parallel so a slow full pass never freezes
 /// the live cursor.
@@ -111,6 +128,11 @@ class MuaalemEngine {
   _Link? _live;
   _Link? _verify;
   final StreamController<EngineVerdict> _verdicts = StreamController<EngineVerdict>.broadcast();
+  final StreamController<LocateResult> _locates = StreamController<LocateResult>.broadcast();
+
+  /// Words skipped at the start of a session (the reader began in the middle of the ayah): the worker judges the rest and the
+  /// verdicts are padded in front so the controller always sees one entry per word of the ayah.
+  final Map<int, int> _skips = <int, int>{};
   int _nextSid = 0;
   bool _isReady = false;
   int warmUpMs = 0;
@@ -123,6 +145,7 @@ class MuaalemEngine {
 
   bool get isReady => _isReady;
   Stream<EngineVerdict> get verdicts => _verdicts.stream;
+  Stream<LocateResult> get locates => _locates.stream;
 
   Future<void> _spawn(
     _Link link, {
@@ -233,16 +256,28 @@ class MuaalemEngine {
         if (!link.ready.isCompleted) {
           link.ready.completeError(StateError(m[1]! as String));
         }
+      case 'locate':
+        _locates.add(LocateResult(
+          sid: m[1]! as int,
+          found: m[2]! as bool,
+          ayah: m[3]! as int,
+          word: m[4]! as int,
+          distance: (m[5]! as num).toDouble(),
+        ));
       case 'verdict':
         final List<Object?> raw = m[4]! as List<Object?>;
         if (m[2]! as bool && m[6] == null) {
           lastPerf = Map<String, Object?>.from(m[5]! as Map<Object?, Object?>);
         }
+        final int skipped = _skips[m[1]! as int] ?? 0;
         _verdicts.add(EngineVerdict(
           sid: m[1]! as int,
           isFinal: m[2]! as bool,
           decoded: m[3]! as String,
-          words: <WordVerdict>[for (final Object? w in raw) _decodeWord(w! as List<Object?>)],
+          words: <WordVerdict>[
+            for (int k = 0; k < skipped; k++) const WordVerdict(tier: null, reached: false, notes: <EvidenceNote>[]),
+            for (final Object? w in raw) _decodeWord(w! as List<Object?>),
+          ],
           perf: Map<String, Object?>.from(m[5]! as Map<Object?, Object?>),
           error: m[6] as String?,
           nextStartSample: m.length > 7 ? (m[7] as int? ?? -1) : -1,
@@ -295,16 +330,24 @@ class MuaalemEngine {
   }
 
   /// Starts a session for one ayah. The result ids are used for every following call.
-  int beginSession(int surah, int ayah, SensitivityLevel level) {
+  ///
+  /// [startWord]: the reader begins at this word of the ayah (0 = the first word); the words before it are not judged.
+  /// [locate]: no ayah is expected yet: the first seconds of audio are matched against the whole surah ([locates] reports where
+  /// the reader is), [ayah] is only the hint used to choose between repeated phrases.
+  int beginSession(int surah, int ayah, SensitivityLevel level, {int startWord = 0, bool locate = false}) {
     final int sid = ++_nextSid;
+    if (_skips.length > 64) {
+      _skips.clear();
+    }
+    _skips[sid] = startWord;
     final int us = DateTime.now().microsecondsSinceEpoch;
     final bool verifier = _verify?.port != null;
     _live?.port?.send(<Object?>['tajweed', _tajweed]); // a restarted worker never forgets the checkbox
     _verify?.port?.send(<Object?>['tajweed', _tajweed]);
     _live?.port?.send(<Object?>['hadr', _hadr]);
     _verify?.port?.send(<Object?>['hadr', _hadr]);
-    _live?.port?.send(<Object?>['begin', sid, surah, ayah, level.index, us, !verifier]);
-    _verify?.port?.send(<Object?>['begin', sid, surah, ayah, level.index, us, true]);
+    _live?.port?.send(<Object?>['begin', sid, surah, ayah, level.index, us, !verifier, startWord, locate]);
+    _verify?.port?.send(<Object?>['begin', sid, surah, ayah, level.index, us, true, startWord, locate]);
     return sid;
   }
 
@@ -333,6 +376,7 @@ class MuaalemEngine {
     _verify = null;
     _isReady = false;
     unawaited(_verdicts.close());
+    unawaited(_locates.close());
   }
 }
 
@@ -509,8 +553,12 @@ class _Worker {
   double lagSum = 0;
   double lagMax = 0;
 
-  void begin(int s, int surah, int ayah, int lv) {
+  void begin(int s, int surah, int ayah, int lv, {int skip = 0, bool locate = false}) {
     sid = s;
+    locating = locate;
+    locDone = false;
+    locSurah = surah;
+    locHintAyah = ayah;
     answersFinal = true;
     active = true;
     pendingFinish = false;
@@ -543,10 +591,10 @@ class _Worker {
     updates = 0;
     lagSum = 0;
     lagMax = 0;
-    final QpsAyah a = qps.ayah(surah, ayah);
-    words = a.words;
+    final QpsAyah a = qps.ayah(surah, locate ? 1 : ayah);
+    words = skip > 0 ? a.words.sublist(math.min(skip, a.words.length - 1)) : a.words;
     nw = words.length;
-    final QpsAyah? nx = qps.tryAyah(surah, ayah + 1);
+    final QpsAyah? nx = qps.tryAyah(surah, (locate ? 1 : ayah) + 1);
     look = nx == null ? 0 : math.min(_lookWords, nx.words.length);
     final List<ExpectedWord> ahead = <ExpectedWord>[...words, if (nx != null) ...nx.words.sublist(0, look)];
     verified = List<List<Object?>?>.filled(words.length, null);
@@ -561,6 +609,169 @@ class _Worker {
         wmap.add(i);
       }
     }
+  }
+
+  // ---- locating the reader (no ayah chosen): match the decoded sounds against the consonant skeleton of the surah ----------
+  bool locating = false;
+  bool locDone = false;
+  int locSurah = 0;
+  int locHintAyah = 1;
+  int _locBuiltFor = -1;
+  List<int> _locRef = <int>[];
+  final List<int> _locWordStart = <int>[]; // index in _locRef where each word begins
+  final List<int> _locWordAyah = <int>[];
+  final List<int> _locWordIdx = <int>[];
+
+  static bool _isSkeletonId(int id) => id >= 0 && !kHarakatIds.contains(id) && !kMaddIds.contains(id) && id != 38 && id != 39 && id != 40;
+
+  /// Consonant skeleton (shadda / repeated letters collapsed): robust to the vowel, madd and tajweed slips the judge is for.
+  void _buildLocateIndex() {
+    if (_locBuiltFor == locSurah) {
+      return;
+    }
+    _locRef = <int>[];
+    _locWordStart.clear();
+    _locWordAyah.clear();
+    _locWordIdx.clear();
+    for (int a = 1;; a++) {
+      final QpsAyah? ay = qps.tryAyah(locSurah, a);
+      if (ay == null) {
+        break;
+      }
+      for (int w = 0; w < ay.words.length; w++) {
+        _locWordStart.add(_locRef.length);
+        _locWordAyah.add(a);
+        _locWordIdx.add(w);
+        for (final int cp in ay.words[w].wasl.runes) {
+          if (cp == 0x20) {
+            continue;
+          }
+          final int id = kQpsVocab.indexOf(String.fromCharCode(cp));
+          if (_isSkeletonId(id) && (_locRef.isEmpty || _locRef.last != id)) {
+            _locRef.add(id);
+          }
+        }
+      }
+    }
+    _locBuiltFor = locSurah;
+  }
+
+  void _emitLocate(bool found, int ayah, int word, double distance) {
+    locDone = true;
+    send.send(<Object?>['locate', sid, found, ayah, word, distance]);
+  }
+
+  /// One locating pass on the audio heard so far. Semi-global edit distance (free start and end inside the surah) of the decoded
+  /// skeleton against the whole surah; the reader begins at the word whose start is nearest to the best match start.
+  void locateStep(Float64List logits, int frames) {
+    if (locDone) {
+      return;
+    }
+    final ({List<int> tokens, List<List<int>> spans}) dec = greedyDecode(logits, kQpsClasses, frames);
+    final List<int> d = <int>[];
+    for (final int t in dec.tokens) {
+      if (_isSkeletonId(t) && (d.isEmpty || d.last != t)) {
+        d.add(t);
+      }
+    }
+    final bool enough = d.length >= 12;
+    final bool late = samples >= 16000 * 9;
+    if (!enough && !late) {
+      return;
+    }
+    if (!enough) {
+      _emitLocate(false, 0, 0, 1.0);
+      return;
+    }
+    if (d.length > 36) {
+      d.removeRange(36, d.length);
+    }
+    _buildLocateIndex();
+    final List<int> r = _locRef;
+    final int n = r.length;
+    final int m = d.length;
+    if (n == 0) {
+      _emitLocate(false, 0, 0, 1.0);
+      return;
+    }
+    Int32List prevD = Int32List(n + 1);
+    Int32List prevS = Int32List(n + 1);
+    Int32List curD = Int32List(n + 1);
+    Int32List curS = Int32List(n + 1);
+    for (int j = 0; j <= n; j++) {
+      prevD[j] = 0;
+      prevS[j] = j;
+    }
+    for (int i = 1; i <= m; i++) {
+      curD[0] = i;
+      curS[0] = 0;
+      final int di = d[i - 1];
+      for (int j = 1; j <= n; j++) {
+        int best = prevD[j - 1] + (r[j - 1] == di ? 0 : 1);
+        int start = prevS[j - 1];
+        final int up = prevD[j] + 1;
+        if (up < best) {
+          best = up;
+          start = prevS[j];
+        }
+        final int left = curD[j - 1] + 1;
+        if (left < best) {
+          best = left;
+          start = curS[j - 1];
+        }
+        curD[j] = best;
+        curS[j] = start;
+      }
+      final Int32List td = prevD;
+      prevD = curD;
+      curD = td;
+      final Int32List ts = prevS;
+      prevS = curS;
+      curS = ts;
+    }
+    // prevD / prevS now hold the last row. Best end, then every end within one edit of it (repeated phrases).
+    int bestD = m + 1;
+    for (int j = 1; j <= n; j++) {
+      if (prevD[j] < bestD) {
+        bestD = prevD[j];
+      }
+    }
+    if (bestD > (m * 0.34).floor()) {
+      if (samples >= 16000 * 9) {
+        _emitLocate(false, 0, 0, bestD / m);
+      }
+      return;
+    }
+    int hintWord = 0;
+    for (int k = 0; k < _locWordAyah.length; k++) {
+      if (_locWordAyah[k] >= locHintAyah) {
+        hintWord = k;
+        break;
+      }
+    }
+    // Among the ends with the best distance (an exactly repeated phrase gives several), take the one nearest to the hinted ayah.
+    int chosenStart = -1;
+    int chosenGap = 1 << 30;
+    for (int j = 1; j <= n; j++) {
+      if (prevD[j] != bestD) {
+        continue;
+      }
+      final int gap = (_locWordStart[hintWord] - prevS[j]).abs();
+      if (chosenStart < 0 || gap < chosenGap) {
+        chosenStart = prevS[j];
+        chosenGap = gap;
+      }
+    }
+    int word = 0;
+    int bestGap = 1 << 30;
+    for (int k = 0; k < _locWordStart.length; k++) {
+      final int g = (_locWordStart[k] - chosenStart).abs();
+      if (g < bestGap) {
+        bestGap = g;
+        word = k;
+      }
+    }
+    _emitLocate(true, _locWordAyah[word], _locWordIdx[word], bestD / m);
   }
 
   Map<String, Object?> perf(int audioSamples) {
@@ -1050,6 +1261,13 @@ class _Worker {
     if (verify) {
       lastVerifySamples = samples;
     }
+    if (locating) {
+      if (r != null) {
+        locateStep(r.logits, r.frames);
+      }
+      busyMs += busy.elapsedMicroseconds / 1000.0;
+      return;
+    }
     if (r == null && fullContextRole) {
       busyMs += busy.elapsedMicroseconds / 1000.0;
       return; // no new chunk yet: keep the verdict already shown
@@ -1177,8 +1395,20 @@ class _Worker {
       emitEmpty(true, 'لم نسمع تلاوة واضحة. أعد المحاولة في مكان هادئ.', -1);
       return null;
     }
+    // The reader stopped INSIDE the ayah (before its last word): judge only what was said, exactly like the live path.
+    // Forcing the whole ayah onto a short recording squeezes the unheard words into a few frames, shifts the spans of the heard
+    // words (invented errors), and would run the ayah-final waqf test on a word nobody read. A last word that was cut off
+    // mid-way is left un-judged (never green, never red).
+    final bool partial = reachedF < nw - 1;
+    final int committed = partial ? (reachF.wordDone ? reachedF + 1 : reachedF) : nw;
+    if (partial && committed <= 0) {
+      emitEmpty(true, 'توقفت قبل إتمام أول كلمة. أعد المحاولة.', reachedF);
+      return null;
+    }
     // The reader may already be in the next ayah (continuous recitation): judge only this ayah's sound.
-    final int crop = reachedF >= nw ? _cropAfter(nw - 1, reachF.al, reachF.spans, r.frames) : r.frames;
+    final int crop = partial
+        ? _cropAfter(committed - 1, reachF.al, reachF.spans, r.frames)
+        : (reachedF >= nw ? _cropAfter(nw - 1, reachF.al, reachF.spans, r.frames) : r.frames);
     final int crop50 = math.min(2 * crop, lp50Frames);
     final Stopwatch jsw = Stopwatch()..start();
     _updateFastMode(reachF.end, reachF.spans, reachedF, reachF.tokens.length);
@@ -1187,20 +1417,20 @@ class _Worker {
     final AyahJudgement j = judgeAyah(
       useFast ? l50! : (crop == r.frames ? r.logits : Float64List.sublistView(r.logits, 0, crop * v)),
       useFast ? crop50 : crop,
-      words,
+      partial ? words.sublist(0, committed) : words,
       cal: cal,
       level: level,
       lp50: useFast ? null : l50,
       frames50: (useFast || l50 == null) ? 0 : crop50,
       fast: useFast,
-      ayahEnd: true,
+      ayahEnd: !partial,
       continues: reachedF >= nw, // the reader went on into the next ayah: wasl, the last letter keeps its harakah
       tajweed: tajweed,
       tempo: tempo,
     );
     judgeMax = math.max(judgeMax, jsw.elapsedMicroseconds / 1000.0);
     lastDiag = _diagLines(j);
-    return (j: j, reached: math.min(reachedF, nw - 1));
+    return (j: j, reached: partial ? committed - 1 : math.min(reachedF, nw - 1));
   }
 
   /// Final verdict. Instant in the common case: the latest pass is reused when the unheard tail is quiet; the quick
@@ -1306,7 +1536,7 @@ Future<void> _workerMain(List<Object?> args) async {
         case 'hadr':
           worker.hadr = m[1] == true;
         case 'begin':
-          worker.begin(m[1]! as int, m[2]! as int, m[3]! as int, m[4]! as int);
+          worker.begin(m[1]! as int, m[2]! as int, m[3]! as int, m[4]! as int, skip: m.length > 7 ? (m[7] as int? ?? 0) : 0, locate: m.length > 8 && m[8] == true);
           worker.answersFinal = m.length > 6 ? m[6] == true : true;
         case 'audio':
           // Buffer only. The pump below runs the passes on the LATEST audio (a queue of stale audio can never build up).

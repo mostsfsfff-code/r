@@ -5,25 +5,30 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 /// The reader's text size, shared by the reading page and the recitation page so both always look the same.
-/// 1.0 = the printed mushaf lines fitted to the screen width; below 1 the same lines get smaller;
-/// above 1 the words are re-flowed into more lines at the larger size and the page scrolls.
+/// The internal scale 1.10 is the default size and is SHOWN as 100% (see [percentOf]); the buttons + and - move it by 10% steps.
+/// Below 1.0 the printed mushaf lines get smaller; above 1.0 the words are re-flowed into more lines at the larger size.
 class ReaderPrefs {
-  static const double minScale = 0.8;
-  static const double maxScale = 1.6;
-  static const double step = 0.05;
+  /// The default size (shown as 100%).
+  static const double baseScale = 1.10;
+  static const double minScale = 0.77; // 70%
+  static const double maxScale = 1.76; // 160%
+  static const double step = 0.11; // 10% of the default
 
-  static final ValueNotifier<double> fontScale = ValueNotifier<double>(1.0);
+  static final ValueNotifier<double> fontScale = ValueNotifier<double>(baseScale);
+
+  /// The percentage shown to the reader: the default size is 100%.
+  static int percentOf(double scale) => (scale / baseScale * 100).round();
   static bool _loaded = false;
 
   static Future<File> _file() async {
     final Directory dir = await getApplicationSupportDirectory();
     await dir.create(recursive: true);
-    return File(p.join(dir.path, 'reader_font_scale.txt'));
+    return File(p.join(dir.path, 'reader_font_scale_v2.txt'));
   }
 
   static double clampScale(double v) => v.clamp(minScale, maxScale).toDouble();
 
-  /// Reads the saved size once per run (a missing or damaged file leaves 1.0).
+  /// Reads the saved size once per run (a missing or damaged file leaves the default).
   static Future<void> load() async {
     if (_loaded) {
       return;

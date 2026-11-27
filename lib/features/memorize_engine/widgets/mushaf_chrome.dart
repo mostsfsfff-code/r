@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -201,12 +203,58 @@ class MushafDock extends StatelessWidget {
   }
 }
 
-/// The slim dock content of the reader frame (no curved frame, no extra padding): status pill, wave, the gold mic, wave and
-/// the listening pill, in one row. The frame (MushafReaderFrame) draws the emerald bar around it and floats the notes.
+/// A clear, labelled action of the bottom bar: an icon over a short word, in a rounded gold-edged button. [active] = switched on
+/// (gold fill, green ink), so the state is readable at a glance.
+class DockAction extends StatelessWidget {
+  const DockAction({super.key, required this.icon, required this.label, required this.onTap, this.active = false});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color ink = active ? MushafPalette.greenDeep : MushafPalette.goldLight;
+    final Color text = active ? MushafPalette.greenDeep : MushafPalette.white;
+    return Semantics(
+      button: true,
+      selected: active,
+      label: label,
+      child: Material(
+        color: active ? MushafPalette.gold : MushafPalette.shade.withValues(alpha: 0.28),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: MushafPalette.gold.withValues(alpha: active ? 1 : 0.8), width: 1.3)),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: SizedBox(
+            width: 68,
+            height: 56,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                Icon(icon, size: 25, color: onTap == null ? ink.withValues(alpha: 0.45) : ink),
+                const SizedBox(height: 2),
+                Text(label, maxLines: 1, style: TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, height: 1.1, fontWeight: FontWeight.w800, color: onTap == null ? text.withValues(alpha: 0.45) : text)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The slim dock content of the reader frame: [leading] action, wave, the gold mic with its word under it, wave, [trailing] action.
+/// The frame (MushafReaderFrame) draws the emerald bar around it and floats the notes.
 class MushafMiniDock extends StatelessWidget {
-  const MushafMiniDock({super.key, required this.controller});
+  const MushafMiniDock({super.key, required this.controller, this.leading, this.trailing});
 
   final RecitationSessionController controller;
+
+  /// Shown at the start (right) side and at the end (left) side; an empty space keeps the mic centred when null.
+  final Widget? leading;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -218,36 +266,87 @@ class MushafMiniDock extends StatelessWidget {
       dot = snr >= 18 ? MushafPalette.correct : (snr >= 8 ? MushafPalette.doubt : MushafPalette.wrong);
     }
     final List<double> idle = List<double>.filled(9, 0.14);
+    final String micWord = processing ? 'لحظة…' : (c.listening ? 'إيقاف' : 'ابدأ القراءة');
     return Directionality(
-      textDirection: TextDirection.ltr,
+      textDirection: TextDirection.rtl,
       child: Row(
         children: <Widget>[
-          _Pill(
-            compact: true,
-            icon: c.engineAvailable ? Icons.check_circle_rounded : Icons.mic_off_rounded,
-            iconColor: c.engineAvailable ? MushafPalette.okGlow : MushafPalette.doubt,
-            label: !c.engineAvailable ? 'الرصد غير متاح' : (c.hadrEnabled ? 'الرصد • حدر' : 'الرصد نشط'),
-          ),
+          leading ?? const SizedBox(width: 68),
           Expanded(child: SizedBox(height: 24, child: LiveWaveform(levels: c.listening ? c.levels : idle, color: MushafPalette.gold))),
-          MicPulseButton(
-            listening: c.listening,
-            enabled: !c.busy,
-            busy: processing,
-            dotColor: dot,
-            onPressed: c.toggleListening,
-            tooltip: c.listening ? 'إيقاف' : 'ابدأ الاستماع',
-            size: 54,
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              MicPulseButton(
+                listening: c.listening,
+                enabled: !c.busy,
+                busy: processing,
+                dotColor: dot,
+                onPressed: c.toggleListening,
+                tooltip: c.listening ? 'إيقاف' : 'ابدأ الاستماع',
+                size: 50,
+              ),
+              Text(micWord, maxLines: 1, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12, height: 1.2, fontWeight: FontWeight.w800, color: MushafPalette.goldLight)),
+            ],
           ),
           Expanded(child: SizedBox(height: 24, child: LiveWaveform(levels: c.listening ? c.levels.reversed.toList() : idle, color: MushafPalette.gold))),
-          _Pill(
-            compact: true,
-            icon: c.listening ? Icons.equalizer_rounded : (processing ? Icons.hourglass_top_rounded : Icons.touch_app_rounded),
-            iconColor: MushafPalette.gold,
-            label: processing ? 'لحظة…' : (c.listening ? 'يستمع الآن' : 'اضغط للبدء'),
-          ),
+          trailing ?? const SizedBox(width: 68),
         ],
       ),
     );
+  }
+}
+
+/// Shows [child] for [duration] after it first appears (or as soon as [noteKey] changes), then fades it away: a hint is a hint, it
+/// must not sit on the page for ever.
+class TimedNote extends StatefulWidget {
+  const TimedNote({super.key, required this.noteKey, required this.child, this.duration = const Duration(seconds: 6)});
+
+  final String noteKey;
+  final Widget child;
+  final Duration duration;
+
+  @override
+  State<TimedNote> createState() => _TimedNoteState();
+}
+
+class _TimedNoteState extends State<TimedNote> {
+  Timer? _timer;
+  bool _visible = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _arm();
+  }
+
+  @override
+  void didUpdateWidget(TimedNote oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.noteKey != widget.noteKey) {
+      _visible = true;
+      _arm();
+    }
+  }
+
+  void _arm() {
+    _timer?.cancel();
+    _timer = Timer(widget.duration, () {
+      if (mounted) {
+        setState(() => _visible = false);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedOpacity(opacity: _visible ? 1 : 0, duration: const Duration(milliseconds: 320), curve: Curves.easeOut, child: widget.child);
   }
 }
 

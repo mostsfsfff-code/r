@@ -27,16 +27,53 @@ class ReaderFrame(unittest.TestCase):
             self.assertNotIn("MushafHeader(", src)  # the tall header is gone from the two reading pages
             self.assertNotIn("AnimatedSize", src)  # nothing under the page resizes it any more
 
-    def test_memorize_guide_uses_the_frame_and_the_printed_page(self):
+    def test_memorize_guide_shows_only_the_chosen_ayat_big(self):
         self.assertIn("MushafReaderFrame(", GUIDE)
         self.assertIn("MushafPageLayout(", GUIDE)
         self.assertIn("fontScale", GUIDE)
-        self.assertNotIn("WidgetSpan", GUIDE)  # the free-flowing paragraph is gone; same page layout as the other two screens
+        self.assertNotIn("WidgetSpan", GUIDE)
         self.assertNotIn("bottomHeight", GUIDE)
         self.assertIn("MushafMiniDock", GUIDE)
         self.assertIn("showMistakesHere", GUIDE)
-        # a step's words are live only inside its range; the rest of the printed page is dimmed (masked while recalling)
-        self.assertIn("maskWord(text)", GUIDE)
+        # "focus" view: ONLY the ayat of the step, poured at the largest size that fills the page; no printed page, no PageView,
+        # no other ayat (so nothing is dimmed or masked any more)
+        self.assertIn("focus: true", GUIDE)
+        self.assertIn("_focusView", GUIDE)
+        self.assertNotIn("PageView", GUIDE)
+        self.assertNotIn("maskWord(text)", GUIDE)
+        self.assertIn("for (int ai = s.from; ai <= s.to; ai++)", GUIDE)
+
+    def test_hidden_words_are_lines_not_dots(self):
+        words = (ROOT / "lib/features/memorize_engine/widgets/recitation_widgets.dart").read_text(encoding="utf-8")
+        self.assertIn("_HiddenWordLine", words)
+        self.assertIn("final bool asLine = hidden && !showFirstLetter && fontSize != null;", words)
+
+    def test_hints_fade_after_six_seconds(self):
+        chrome = (ROOT / "lib/features/memorize_engine/widgets/mushaf_chrome.dart").read_text(encoding="utf-8")
+        self.assertIn("class TimedNote", chrome)
+        self.assertIn("Duration(seconds: 6)", chrome)
+        self.assertIn("TimedNote(", REC)
+        self.assertIn("TimedNote(", GUIDE)
+
+    def test_default_text_size_is_110_shown_as_100(self):
+        prefs = (ROOT / "lib/core/profile/reader_prefs.dart").read_text(encoding="utf-8")
+        self.assertIn("static const double baseScale = 1.10;", prefs)
+        self.assertIn("ValueNotifier<double>(baseScale)", prefs)
+        self.assertIn("percentOf", prefs)
+        self.assertIn("Icons.add_rounded", FRAME)  # + and - buttons, no slider
+        self.assertIn("Icons.remove_rounded", FRAME)
+        self.assertNotIn("Slider(", FRAME)
+
+    def test_page_font_does_not_depend_on_the_widest_line(self):
+        layout = (ROOT / "lib/features/mushaf/mushaf_page_layout.dart").read_text(encoding="utf-8")
+        self.assertIn("median * 1.06", layout)
+
+    def test_recitation_screen_has_the_test_button_and_auto_locates(self):
+        self.assertIn("autoLocate: widget.mode == EvaluationMode.recite", REC)
+        self.assertIn("'تسميع'", REC)
+        ctrl = (ROOT / "lib/features/memorize_engine/recitation_session_controller.dart").read_text(encoding="utf-8")
+        self.assertIn("locate: _locating", ctrl)
+        self.assertIn("startWord: word", ctrl)
 
     def test_bar_heights_are_shared_constants(self):
         self.assertIn("const double kReaderTopBar", FRAME)

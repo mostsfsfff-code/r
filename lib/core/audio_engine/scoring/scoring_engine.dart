@@ -577,7 +577,7 @@ const Map<String, List<double?>> _eventTau = <String, List<double?>>{
   'ghunna_ikhfa': <double?>[-16.0, 1.0],
   'iqlab_shafawi': <double?>[-13.0, 0.0],
   'ghunna_shadda': <double?>[-26.0, -7.7],
-  'shadda_idgham': <double?>[null, -2.1],
+  'shadda_idgham': <double?>[-16.0, -2.1],
   'qalqala': <double?>[-11.0, 0.0],
   'sukun': <double?>[-32.0, -6.4],
 };

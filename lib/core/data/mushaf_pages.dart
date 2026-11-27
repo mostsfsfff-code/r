@@ -5,13 +5,17 @@ import 'package:flutter/services.dart' show rootBundle;
 /// The Madinah Mushaf layout: which surah:ayah each of the 604 pages starts at, and where each of the 30 juz starts.
 /// Source: Tanzil `quran-data.xml` (assets/mushaf_pages.json, copied unchanged; nothing estimated).
 class MushafPages {
-  MushafPages._(this._pageStarts, this._juzStarts);
+  MushafPages._(this._pageStarts, this._juzStarts, List<int> quarterStarts)
+      : _quarterOfId = <int, int>{for (int i = 0; i < quarterStarts.length; i++) quarterStarts[i]: i + 1};
 
   static const int pageCount = 604;
 
   /// Page i (1-based) starts at ayah id `surah * 1000 + ayah` = `_pageStarts[i - 1]`.
   final List<int> _pageStarts;
   final List<int> _juzStarts;
+
+  /// Ayah id -> quarter number (1..240) for the 240 ayat where a quarter of the hizb (rub' al-hizb) begins.
+  final Map<int, int> _quarterOfId;
 
   static int ayahId(int surah, int ayah) => surah * 1000 + ayah;
 
@@ -22,8 +26,21 @@ class MushafPages {
         ];
     final List<int> pages = ids(root['pages']);
     assert(pages.length == pageCount);
-    return MushafPages._(pages, ids(root['juz']));
+    return MushafPages._(pages, ids(root['juz']), ids(root['quarters']));
   }
+
+  /// The quarter (1..240) that BEGINS at this ayah, or null. Quarter 1, 5, 9, ... begin a hizb; 1, 9, 17, ... begin a juz.
+  /// The mushaf prints the rub' al-hizb mark before the first word of that ayah (it ends the previous quarter).
+  int? quarterStartingAt(int ayahId) => _quarterOfId[ayahId];
+
+  /// Hizb (1..60) that a quarter (1..240) belongs to.
+  static int hizbOfQuarter(int quarter) => (quarter - 1) ~/ 4 + 1;
+
+  /// 0 = the quarter opens a hizb, 1 = a quarter of the hizb has passed, 2 = half, 3 = three quarters.
+  static int partOfQuarter(int quarter) => (quarter - 1) % 4;
+
+  /// True when the quarter also opens a juz.
+  static bool opensJuz(int quarter) => (quarter - 1) % 8 == 0;
 
   /// Page (1..604) that holds this ayah.
   int pageOf(int surah, int ayah) {

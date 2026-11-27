@@ -19,7 +19,7 @@ class RafiqDatabase {
   Database? _db;
 
   /// Bump when the seeded content (text, phonemes, rules) changes.
-  static const int _dbVersion = 2; // 2: all 114 surahs (words are built lazily per surah)
+  static const int _dbVersion = 3; // 2: all 114 surahs (words are built lazily per surah); 3: Madinah-mushaf tanween marks in the shown word text
 
   Future<void> open() async {
     if (_db != null) {
@@ -159,6 +159,7 @@ CREATE TABLE tajweed_mistakes (
     for (final Map<String, Object?> row in ayahRows) {
       final int ayahId = row['id'] as int;
       final List<String> words = splitAyahWords(row['text'] as String);
+      final List<String> shown = madinahWords(words); // what is drawn; the analysis below uses the original text
       for (int w = 0; w < words.length; w++) {
         final bool isLast = w == words.length - 1;
         final ArabicLetter? nextFirst = isLast ? null : firstSoundLetter(words[w + 1]);
@@ -170,7 +171,7 @@ CREATE TABLE tajweed_mistakes (
         batch.insert('words', <String, Object?>{
           'ayah_id': ayahId,
           'position': w,
-          'text': words[w],
+          'text': shown[w],
           'phonemes': buildPhoneticScript(words[w], atWaqf: isLast),
           'rules': rules.map((TajweedRule r) => r.code).join(','),
         });

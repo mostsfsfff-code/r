@@ -451,3 +451,110 @@ class MushafDoubleRulePainter extends CustomPainter {
   bool shouldRepaint(covariant MushafDoubleRulePainter oldDelegate) => oldDelegate.fromTop != fromTop;
 }
 
+
+/// The rub' al-hizb mark (the eight-pointed star ۞) printed where a quarter of the hizb begins: a gold-foil octagram (two
+/// squares) with a halo, a deep-green heart ringed in gold and a small eight-petal flower. A quarter that opens a hizb also gets
+/// an outer ring of beads and the hizb number in the heart; one that opens a juz gets a second ring.
+/// Drawn in code, only from [MushafPalette]; [size] is its width and height.
+class RubElHizbMark extends StatelessWidget {
+  const RubElHizbMark({super.key, required this.size, this.hizb, this.opensJuz = false});
+
+  final double size;
+
+  /// The hizb number (1..60) to write in the heart; null = a plain quarter (no number).
+  final String? hizb;
+  final bool opensJuz;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          Positioned.fill(child: CustomPaint(painter: _RubPainter(beads: hizb != null, ring: opensJuz))),
+          if (hizb != null)
+            Padding(
+              padding: EdgeInsets.all(size * 0.3),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(hizb!, style: TextStyle(fontFamily: 'Amiri', fontSize: size * 0.3, height: 1.0, fontWeight: FontWeight.w800, color: MushafPalette.goldLight)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RubPainter extends CustomPainter {
+  const _RubPainter({required this.beads, required this.ring});
+
+  final bool beads;
+  final bool ring;
+
+  /// The outline of two squares of circumradius [r] turned by 45 degrees: eight points, eight notches.
+  static Path _octagram(Offset c, double r) {
+    final Path path = Path();
+    final double inner = r * 0.765;
+    for (int i = 0; i < 16; i++) {
+      final double a = i * math.pi / 8 - math.pi / 2;
+      final double rr = i.isEven ? r : inner;
+      final Offset p = Offset(c.dx + rr * math.cos(a), c.dy + rr * math.sin(a));
+      if (i == 0) {
+        path.moveTo(p.dx, p.dy);
+      } else {
+        path.lineTo(p.dx, p.dy);
+      }
+    }
+    path.close();
+    return path;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Offset c = size.center(Offset.zero);
+    final double R = size.shortestSide / 2;
+    final double starR = beads ? R * 0.78 : R * 0.94;
+    // halo
+    canvas.drawCircle(
+      c,
+      R,
+      Paint()..shader = RadialGradient(colors: <Color>[MushafPalette.gold.withValues(alpha: 0.38), MushafPalette.gold.withValues(alpha: 0.0)]).createShader(Rect.fromCircle(center: c, radius: R)),
+    );
+    if (ring) {
+      canvas.drawCircle(c, R * 0.97, Paint()..style = PaintingStyle.stroke..strokeWidth = math.max(1.0, R * 0.05)..color = MushafPalette.goldDark);
+    }
+    if (beads) {
+      final Paint bead = Paint()..color = MushafPalette.goldDark;
+      for (int i = 0; i < 16; i++) {
+        final double a = i * math.pi / 8;
+        canvas.drawCircle(Offset(c.dx + R * 0.9 * math.cos(a), c.dy + R * 0.9 * math.sin(a)), R * 0.055, bead);
+      }
+    }
+    // gold-foil octagram with a fine dark-gold edge
+    final Path star = _octagram(c, starR);
+    canvas.drawPath(
+      star,
+      Paint()..shader = const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: <Color>[MushafPalette.goldFoilHi, MushafPalette.gold, MushafPalette.goldFoilLo]).createShader(Rect.fromCircle(center: c, radius: starR)),
+    );
+    canvas.drawPath(star, Paint()..style = PaintingStyle.stroke..strokeWidth = math.max(0.8, R * 0.045)..strokeJoin = StrokeJoin.miter..color = MushafPalette.goldDark);
+    // deep-green heart ringed in gold
+    final double heart = starR * 0.5;
+    canvas.drawCircle(c, heart, Paint()..color = MushafPalette.greenDeep);
+    canvas.drawCircle(c, heart, Paint()..style = PaintingStyle.stroke..strokeWidth = math.max(0.8, R * 0.05)..color = MushafPalette.goldLight);
+    if (!beads) {
+      // a plain quarter: a small eight-petal flower in the heart
+      final Paint petal = Paint()..color = MushafPalette.goldLight;
+      for (int i = 0; i < 8; i++) {
+        final double a = i * math.pi / 4;
+        canvas.drawCircle(Offset(c.dx + heart * 0.42 * math.cos(a), c.dy + heart * 0.42 * math.sin(a)), heart * 0.2, petal);
+      }
+      canvas.drawCircle(c, heart * 0.16, Paint()..color = MushafPalette.greenDeep);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RubPainter old) => old.beads != beads || old.ring != ring;
+}

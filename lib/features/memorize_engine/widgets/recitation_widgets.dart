@@ -7,6 +7,7 @@ import '../../../core/theme/rafiq_colors.dart';
 import '../../../core/tajweed/arabic_text.dart';
 import '../recitation_session_controller.dart';
 import '../../../core/theme/mushaf_palette.dart';
+import '../../mushaf/mushaf_page_layout.dart' show measureMushafWord;
 
 /// Shakes its child whenever [shakeToken] changes.
 class ShakeWidget extends StatefulWidget {
@@ -112,7 +113,8 @@ class WordChip extends StatelessWidget {
     }
 
     String display = text;
-    if (hidden) {
+    final bool asLine = hidden && !showFirstLetter && fontSize != null;
+    if (hidden && !asLine) {
       display = showFirstLetter ? '${firstLetterWithMarks(text)} …' : maskWord(text);
     }
 
@@ -150,10 +152,35 @@ class WordChip extends StatelessWidget {
                 height: fontSize != null ? 1.5 : (paper ? 2.0 : 1.95),
                 color: color,
               ),
-              child: Text(display, softWrap: false, textDirection: TextDirection.rtl),
+              child: asLine
+                  ? _HiddenWordLine(width: measureMushafWord(text) * fontSize!, fontSize: fontSize!, color: paper ? MushafPalette.ink.withValues(alpha: 0.55) : RafiqColors.wordUnreadText)
+                  : Text(display, softWrap: false, textDirection: TextDirection.rtl),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A hidden word (recitation test / memorization): a rounded LINE as wide as the word, sitting on the text baseline, so the reader sees
+/// how many words there are and how long each one is, not a row of dots.
+class _HiddenWordLine extends StatelessWidget {
+  const _HiddenWordLine({required this.width, required this.fontSize, required this.color});
+
+  final double width;
+  final double fontSize;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final double h = math.max(2.5, fontSize * 0.075);
+    return SizedBox(
+      width: width,
+      height: fontSize * 1.5,
+      child: Align(
+        alignment: const Alignment(0, 0.35),
+        child: Container(width: math.max(8, width * 0.86), height: h, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(h))),
       ),
     );
   }

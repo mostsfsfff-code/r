@@ -62,6 +62,9 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
   String _followed = '';
   int? _pressedAyah;
 
+  /// "تسميع": the words are hidden (a line in place of each word) and are revealed, coloured, as the reader recites them.
+  bool _test = false;
+
   @override
   void initState() {
     super.initState();
@@ -77,6 +80,8 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
       mode: widget.mode,
       engineAvailable: prep.stage == PrepStage.ready,
       startAyahIndex: widget.startAyahIndex,
+      // Recitation / test: the reader may begin anywhere (any ayah, any word); the app finds the place by itself.
+      autoLocate: widget.mode == EvaluationMode.recite,
     );
   }
 
@@ -119,6 +124,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
         final bool untouched = !c.listening && !c.ayahComplete && c.statuses.every((WordStatus st) => st == WordStatus.pending);
         _follow(c, pages);
 
+        final bool hide = memorize || _test;
         final _Note? note = _noteFor(c, memorize, hasIssues, untouched);
         return Scaffold(
           backgroundColor: MushafPalette.paperBottom,
@@ -127,7 +133,6 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
             subtitle: 'الآية ${toArabicDigits(c.currentAyah.number)} من ${toArabicDigits(c.ayahs.length)}${pageText(ref, widget.surah.id, c.currentAyah.number)}',
             onBack: () => Navigator.of(context).maybePop(),
             actions: <Widget>[
-              MushafBarAction(icon: Icons.replay_rounded, tooltip: 'إعادة الآية', onPressed: c.restartAyah),
               MushafBarMenu(
                 entries: <MushafMenuEntry>[
                   if (memorize)
@@ -161,11 +166,17 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
                 _shownPage = _firstPage + i;
                 _warmAround(_shownPage, mushaf);
               },
-              itemBuilder: (BuildContext context, int i) => _page(context, c, mushaf, _firstPage + i, memorize, fontScale),
+              itemBuilder: (BuildContext context, int i) => _page(context, c, mushaf, _firstPage + i, hide, fontScale),
             ),
-            bottom: MushafMiniDock(controller: c),
+            bottom: MushafMiniDock(
+              controller: c,
+              leading: memorize
+                  ? DockAction(icon: c.showFirstLetter ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded, label: 'تلميح', active: c.showFirstLetter, onTap: c.toggleFirstLetter)
+                  : DockAction(icon: _test ? Icons.visibility_off_rounded : Icons.record_voice_over_rounded, label: 'تسميع', active: _test, onTap: () => setState(() => _test = !_test)),
+              trailing: DockAction(icon: Icons.replay_rounded, label: 'إعادة', onTap: c.restartAyah),
+            ),
             // The hint / verdict / error line floats over the foot of the page (where the page number sits): the page is never resized.
-            floatingNote: note == null ? null : _StatusBanner(icon: note.icon, message: note.text),
+            floatingNote: note == null ? null : TimedNote(noteKey: note.text, child: _StatusBanner(icon: note.icon, message: note.text)),
           ),
         );
       },
@@ -190,7 +201,13 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
       return const _Note(Icons.touch_app_rounded, 'اضغط على أي كلمة ملوّنة أو مظلّلة لمعرفة السبب');
     }
     if (untouched) {
-      return _Note(Icons.mic_none_rounded, memorize ? 'الكلمات مخفية: اقرأها من حفظك لتنكشف • اضغط مطوّلًا على آية لمعلوماتها' : 'اقرأ بصوتك وستتلوّن الكلمات • اضغط مطوّلًا على آية لمعلوماتها');
+      if (memorize) {
+        return const _Note(Icons.mic_none_rounded, 'الكلمات مخفية: اقرأها من حفظك لتنكشف • اضغط مطوّلًا على آية لمعلوماتها');
+      }
+      return _Note(
+        Icons.mic_none_rounded,
+        _test ? 'التسميع: اضغط «ابدأ القراءة» وسمِّع من أي آية أو كلمة، وسيتابع معك التطبيق' : 'اضغط «ابدأ القراءة» واقرأ من أي موضع؛ يتعرّف عليه التطبيق ويتابع معك',
+      );
     }
     return null;
   }
@@ -259,7 +276,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
         final Map<int, List<String>> words = <int, List<String>>{};
         for (final Ayah a in extra) {
           if (a.surahId != widget.surah.id) {
-            words[a.id] = splitAyahWords(a.text);
+            words[a.id] = splitAyahWordsForDisplay(a.text);
           }
         }
         for (final MushafLine l in lines) {
@@ -272,6 +289,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
         return MushafPageLayout(
           page: page,
           fontScale: fontScale,
+          quarterAt: ref.read(mushafPagesProvider).value?.quarterStartingAt,
           lines: lines,
           surahName: (int id) => ref.read(allSurahsProvider).value?[id - 1].nameAr ?? '',
           wordsOf: (int id) => words[id],

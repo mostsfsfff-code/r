@@ -77,6 +77,18 @@ class NewGold(unittest.TestCase):
                     self.assertEqual(r["words"][i]["tier"], "error", (tag, m["item"], i))
         self.assertEqual(n, 12)
 
+    def test_missing_shadda_or_idgham_is_an_error(self):
+        """shadda_idgham used to be doubt-only (resolved to ok => never reported). Its hard bound (-16) sits just below the worst correct
+        margin of 186 correct tokens (-15.1); the owner's idgham-without-ghunna clip (w13, margin -31.9) is now an error at both levels."""
+        for tag in ("a", "b"):
+            k = "w13"
+            m = self.meta["wrong"][k]
+            ws = _words(self.ayah, m["s"], m["a"], m["a"])
+            if m["partial_words"]: ws = ws[:m["partial_words"]]
+            r = self.S.judge_ayah(self.z[f"{tag}_{k}"].astype(np.float64), ws, lp50=self.z[f"{tag}50_{k}"].astype(np.float64))
+            self.assertTrue(any(t["tier"] == "error" and (t.get("event") or {}).get("kind") == "shadda_idgham"
+                                for t in r["words"][2]["tokens"]), tag)
+
     def test_deliberate_errors_detected(self):
         for tag in ("a", "b"):
             hit, total = 0, 0

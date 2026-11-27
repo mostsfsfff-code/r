@@ -256,7 +256,7 @@ class _MushafPageViewState extends ConsumerState<_MushafPageView> {
     }
     _source = ayahs;
     _byId = <int, Ayah>{for (final Ayah a in ayahs) a.id: a};
-    _words = <int, List<String>>{for (final Ayah a in ayahs) a.id: splitAyahWords(a.text)};
+    _words = <int, List<String>>{for (final Ayah a in ayahs) a.id: splitAyahWordsForDisplay(a.text)};
   }
 
   @override
@@ -278,6 +278,7 @@ class _MushafPageViewState extends ConsumerState<_MushafPageView> {
       child: MushafPageLayout(
         page: widget.page,
         fontScale: widget.fontScale,
+        quarterAt: ref.watch(mushafPagesProvider).value?.quarterStartingAt,
         lines: lines.page(widget.page),
         surahName: (int id) => widget.surahs[id - 1].nameAr,
         wordsOf: (int id) => _words[id],

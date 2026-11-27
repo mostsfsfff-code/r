@@ -63,7 +63,7 @@ class LiveScheduling(unittest.TestCase):
         self.assertIn("verify.kill();", ENGINE)
         # one worker only answers the final verdict
         self.assertIn("if (!worker.answersFinal) {", ENGINE)
-        self.assertIn("!verifier]", ENGINE)
+        self.assertIn("!verifier, startWord, locate]", ENGINE)  # begin message: ... answersFinal, startWord, locate
 
     def test_verify_worker_runs_full_context_continuously(self):
         self.assertIn("} else if (w.fullContextRole) {", ENGINE)

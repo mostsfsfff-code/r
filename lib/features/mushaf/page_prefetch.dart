@@ -24,7 +24,7 @@ Future<void> prefetchPagesAround(BuildContext context, int page, {int radius = 3
     }
     try {
       final List<Ayah> ayahs = await container.read(pageAyahsProvider(p).future);
-      final List<String> words = <String>[for (final Ayah a in ayahs) ...splitAyahWords(a.text)];
+      final List<String> words = <String>[for (final Ayah a in ayahs) ...splitAyahWordsForDisplay(a.text)];
       await warmWordWidths(words);
     } catch (_) {
       // Prefetching is only a head start: a failure here is simply not worth anything.

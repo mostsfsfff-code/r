@@ -1,6 +1,6 @@
 """The Madinah mushaf page map: 604 pages, every one of the 6 236 ayat on exactly one page, known anchors, and the
 search normaliser (Python mirror of lib/features/mushaf/surah_search.dart)."""
-import bisect, json, os, sys, unittest
+import bisect, json, os, pathlib, sys, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 def load(p):
@@ -53,3 +53,29 @@ class Pages(unittest.TestCase):
         self.assertEqual(norm("ٱلرَّحْمَـٰنِ"), "الرحمن")
         self.assertIn((2, 255), [(s["id"], i + 1) for s in self.text for i, t in enumerate(s["ayahs"]) if norm("الحي القيوم") in norm(t)])
 if __name__ == "__main__": unittest.main()
+
+
+class Quarters(unittest.TestCase):
+    """The 240 quarters of the hizb (rub' al-hizb), copied from Tanzil: the mushaf prints its mark before each one."""
+    def setUp(self):
+        self.p = load("assets/mushaf_pages.json")
+        self.text = load("assets/quran_text.json")["surahs"]
+    def test_240_valid_ascending_and_matching_the_xml(self):
+        import gen_mushaf_pages
+        q = [tuple(x) for x in self.p["quarters"]]
+        self.assertEqual(len(q), 240); self.assertEqual(q, sorted(set(q)))
+        self.assertEqual(self.p["quarters"], gen_mushaf_pages.build()["quarters"])
+        counts = {s["id"]: len(s["ayahs"]) for s in self.text}
+        for s, a in q: self.assertTrue(1 <= a <= counts[s])
+        self.assertEqual(q[0], (1, 1)); self.assertEqual(q[1], (2, 26))
+    def test_every_juz_opens_with_a_quarter_and_every_eighth_quarter_is_a_juz(self):
+        # 8 quarters per juz: an independent check that the 240 positions are the right ones
+        for k, j in enumerate(self.p["juz"]): self.assertEqual(self.p["quarters"][8 * k], j)
+    def test_the_layout_prints_the_mark_before_the_first_word_and_keeps_it_with_that_word(self):
+        layout = (pathlib.Path(__file__).resolve().parents[1] / "lib/features/mushaf/mushaf_page_layout.dart").read_text(encoding="utf-8")
+        self.assertIn("_Item.rub(seg.ayahId, q)", layout)
+        self.assertIn("if (seg.from == 0) {", layout)
+        self.assertIn("flat[i].quarter > 0", layout)  # never alone at the end of a line
+        self.assertIn("RubElHizbMark(", layout)
+        for f in ("lib/features/mushaf/surah_screen.dart", "lib/features/memorize_engine/recitation_screen.dart"):
+            self.assertIn("quarterAt:", (pathlib.Path(__file__).resolve().parents[1] / f).read_text(encoding="utf-8"), f)

@@ -48,6 +48,9 @@ class AyahProgress {
   int currentWord = 0;
   int lastWordIdx = -1;
   bool complete = false;
+
+  /// The reader began in the middle of the ayah: words before this index were not recited and are never judged.
+  int firstWord = 0;
 }
 
 /// Drives one recitation session over the ayahs of a single surah with the Muaalem-mini engine.
@@ -65,8 +68,10 @@ class RecitationSessionController extends ChangeNotifier {
     required this.mode,
     required this.engineAvailable,
     int startAyahIndex = 0,
+    this.autoLocate = false,
   }) {
     _verdictSub = engine.verdicts.listen(_onVerdict);
+    _locateSub = engine.locates.listen(_onLocate);
     _prepareAyah(startAyahIndex);
     HadrSetting.load().then((bool v) {
       _hadr = v;
@@ -140,6 +145,10 @@ class RecitationSessionController extends ChangeNotifier {
   final EvaluationMode mode;
   final bool engineAvailable;
 
+  /// Recitation / test mode: the reader may begin ANYWHERE in the surah (any ayah, any word); the first seconds of speech are matched
+  /// against the text and the session starts at the place found. Off for the guided memorization, which has its own passage.
+  final bool autoLocate;
+
   int ayahIndex = 0;
   final Map<int, AyahProgress> _prog = <int, AyahProgress>{};
 
@@ -208,6 +217,10 @@ class RecitationSessionController extends ChangeNotifier {
   Map<String, Object?> livePerf = const <String, Object?>{};
 
   StreamSubscription<EngineVerdict>? _verdictSub;
+  StreamSubscription<LocateResult>? _locateSub;
+
+  /// A locating session is running: audio is collected until the engine says where in the surah the reader is.
+  bool _locating = false;
   int _sid = 0;
   bool _disposed = false;
   bool _finishing = false;
@@ -265,7 +278,11 @@ class RecitationSessionController extends ChangeNotifier {
       if (await SfxService.play(Sfx.micOn)) {
         await Future<void>.delayed(const Duration(milliseconds: 230));
       }
-      _sid = engine.beginSession(surah.id, currentAyah.number, level);
+      _locating = autoLocate;
+      _sid = engine.beginSession(surah.id, currentAyah.number, level, locate: _locating);
+      if (_locating) {
+        liveHint = 'أبحث عن موضع قراءتك… ابدأ من أي آية أو كلمة';
+      }
       levels.clear();
       _tail.clear();
       _tailSamples = 0;
@@ -329,6 +346,20 @@ class RecitationSessionController extends ChangeNotifier {
     } catch (_) {}
     listening = false;
     unawaited(SfxService.play(Sfx.micOff));
+    if (_locating) {
+      // Stopped before the position was found: nothing to judge.
+      _locating = false;
+      if (_sid != 0) {
+        engine.cancel(_sid);
+        _sid = 0;
+      }
+      liveHint = null;
+      errorMessage = 'لم أسمع ما يكفي لتحديد موضع قراءتك. أعد المحاولة وأكمل القراءة بضع ثوانٍ.';
+      busy = false;
+      _finishing = false;
+      _notify();
+      return;
+    }
     if (_sid != 0) {
       final int sid = _sid;
       engine.finish(sid);
@@ -343,6 +374,43 @@ class RecitationSessionController extends ChangeNotifier {
         }
       });
     }
+    _notify();
+  }
+
+  /// The engine matched the first seconds of speech to the surah: jump to that ayah and carry on from that word, replaying the audio
+  /// already collected so not a single word is lost.
+  void _onLocate(LocateResult r) {
+    if (_disposed || !_locating || r.sid != _sid) {
+      return;
+    }
+    _locating = false;
+    int ai = ayahIndex;
+    int word = 0;
+    if (r.found && r.ayah >= 1 && r.ayah <= ayahs.length) {
+      ai = r.ayah - 1;
+      word = r.word.clamp(0, ayahs[ai].words.length - 1).toInt();
+      if (endAyahIndex != null && ai > endAyahIndex!) {
+        endAyahIndex = null; // the reader started after the old end: that end no longer means anything
+      }
+    }
+    final int oldSid = _sid;
+    final List<Float32List> replay = List<Float32List>.of(_sessChunks);
+    _prepareAyah(ai);
+    _cur.firstWord = word;
+    _cur.currentWord = word;
+    surahComplete = false;
+    rangeComplete = false;
+    _sid = engine.beginSession(surah.id, currentAyah.number, level, startWord: word);
+    engine.cancel(oldSid);
+    _resetSession();
+    for (final Float32List chunk in replay) {
+      _sessChunks.add(chunk);
+      _sessStarts.add(_sessSamples);
+      _sessSamples += chunk.length;
+      engine.feed(_sid, chunk);
+    }
+    liveHint = r.found ? null : 'لم أتعرّف على موضع قراءتك، فأبدأ من أول الآية.';
+    errorMessage = null;
     _notify();
   }
 
@@ -493,7 +561,7 @@ class RecitationSessionController extends ChangeNotifier {
     // plausible in the short window was accepted for good (the "listens to anyone" bug). Wait for the verified verdict instead.
     return p.lastWordIdx == p.statuses.length - 1 &&
         Iterable<int>.generate(p.statuses.length)
-            .every((int i) => p.statuses[i] != WordStatus.pending || (!_hadr && p.quickOk[i] != null));
+            .every((int i) => i < p.firstWord || p.statuses[i] != WordStatus.pending || (!_hadr && p.quickOk[i] != null));
   }
 
   /// Seamless hand-over: the reciter keeps speaking, the next ayah's session starts at once (no stop, no final pass).
@@ -592,16 +660,17 @@ class RecitationSessionController extends ChangeNotifier {
     unawaited(database
         .recordAyahResult(
           ayahId: ayah.id,
-          wordsChecked: p.statuses.length,
+          wordsChecked: p.statuses.length - p.firstWord,
           wordsCorrect: ok,
-          tajweedChecked: p.statuses.length,
+          tajweedChecked: p.statuses.length - p.firstWord,
           tajweedPassed: ok,
         )
         .catchError((Object _) {}));
   }
 
   void _onFinal(EngineVerdict v) {
-    if (statuses.any((WordStatus s) => s == WordStatus.pending)) {
+    final int first = _cur.firstWord;
+    if (Iterable<int>.generate(statuses.length).any((int i) => i >= first && statuses[i] == WordStatus.pending)) {
       // The reader stopped inside this ayah (or words were never heard): the words that WERE judged still reach the mistake
       // log, but the ayah is not recorded as read and nothing is shown as correct for the rest.
       _logMistakes(ayahIndex);
@@ -611,7 +680,7 @@ class RecitationSessionController extends ChangeNotifier {
           : 'قُيّمت الكلمات التي قرأتها فقط. أعد الآية كاملة لتُحتسب.';
       return;
     }
-    final bool allOk = statuses.every((WordStatus s) => s == WordStatus.correct);
+    final bool allOk = Iterable<int>.generate(statuses.length).every((int i) => i < first || statuses[i] == WordStatus.correct);
     _completeAyah(ayahIndex);
     if (ayahIndex >= ayahs.length - 1) {
       surahComplete = true;
@@ -633,6 +702,7 @@ class RecitationSessionController extends ChangeNotifier {
 
   Future<void> _stopIfListening() async {
     _cancelAdvance();
+    _locating = false;
     if (listening) {
       _finishing = true;
       try {
@@ -768,6 +838,7 @@ class RecitationSessionController extends ChangeNotifier {
     _cancelAdvance();
     _finishGuard?.cancel();
     unawaited(_verdictSub?.cancel());
+    unawaited(_locateSub?.cancel());
     if (_sid != 0) {
       engine.cancel(_sid);
     }

@@ -7,12 +7,12 @@ import '../../core/audio_engine/audio_capture_service.dart';
 import '../../core/audio_engine/engine_providers.dart';
 import '../../core/audio_engine/evaluation_mode.dart';
 import '../../core/data/mushaf_lines.dart';
-import '../../core/data/mushaf_pages.dart';
 import '../../core/database/database_providers.dart';
 import '../../core/database/models.dart';
 import '../../core/database/rafiq_database.dart';
 import '../../core/tajweed/arabic_text.dart';
 import '../../core/theme/app_motion.dart';
+import '../../core/profile/reader_prefs.dart';
 import '../../core/theme/mushaf_palette.dart';
 import '../memorize_engine/recitation_session_controller.dart';
 import '../memorize_engine/widgets/mushaf_chrome.dart';
@@ -20,7 +20,6 @@ import '../memorize_engine/widgets/recitation_widgets.dart';
 import '../mistakes/mistake_log_screen.dart';
 import '../mistakes/mistakes_here.dart';
 import '../mushaf/mushaf_page_layout.dart';
-import '../mushaf/page_physics.dart';
 import '../mushaf/mushaf_reader_frame.dart';
 import 'memorize_flow.dart';
 
@@ -42,10 +41,6 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
   late final RecitationSessionController _c;
   late final MemorizeFlow _flow;
   final GlobalKey _curWordKey = GlobalKey();
-  PageController? _pager;
-  int _firstPage = 1;
-  int _lastPage = 1;
-  int _shownPage = 1;
   Timer? _timer;
   String? _note;
   bool _transitioning = true;
@@ -90,7 +85,6 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
     _timer?.cancel();
     _c.removeListener(_onController);
     _c.dispose();
-    _pager?.dispose();
     super.dispose();
   }
 
@@ -205,17 +199,6 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
   @override
   Widget build(BuildContext context) {
     final MemStep s = _flow.step;
-    final MushafPages? pages = ref.watch(mushafPagesProvider).value;
-    final MushafLines? mushaf = ref.watch(mushafLinesProvider).value;
-    if (pages == null || mushaf == null) {
-      return const Scaffold(backgroundColor: MushafPalette.paperBottom, body: Center(child: CircularProgressIndicator()));
-    }
-    if (_pager == null) {
-      _firstPage = pages.pageOf(widget.surah.id, 1);
-      _lastPage = pages.pageOf(widget.surah.id, widget.ayahs.length);
-      _shownPage = pages.pageOf(widget.surah.id, widget.ayahs[widget.chunks.first.from].number).clamp(_firstPage, _lastPage).toInt();
-      _pager = PageController(initialPage: _shownPage - _firstPage);
-    }
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (bool didPop, Object? result) async {
@@ -240,7 +223,7 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
               ),
             );
           }
-          _follow(s, pages);
+          _follow(s);
           final String? hint = _note ?? _c.errorMessage ?? _c.liveHint;
           final _NoteData note = _note != null
               ? _NoteData(Icons.check_circle_rounded, _note!)
@@ -260,7 +243,6 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
                 }
               },
               actions: <Widget>[
-                if (_c.engineAvailable) MushafBarAction(icon: _paused ? Icons.play_arrow_rounded : Icons.pause_rounded, tooltip: _paused ? 'متابعة' : 'إيقاف مؤقت', onPressed: _togglePause),
                 MushafBarMenu(
                   entries: <MushafMenuEntry>[
                     if (!s.visible)
@@ -282,16 +264,10 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
                   ],
                 ),
               ],
-              pageBuilder: (BuildContext context, double fontScale) => PageView.builder(
-                controller: _pager,
-                physics: const MushafPagePhysics(),
-                allowImplicitScrolling: true,
-                itemCount: _lastPage - _firstPage + 1,
-                onPageChanged: (int i) => _shownPage = _firstPage + i,
-                itemBuilder: (BuildContext context, int i) => _page(context, mushaf, _firstPage + i, s, fontScale),
-              ),
+              // Only the ayat of THIS step are shown, at the largest size that fills the page.
+              pageBuilder: (BuildContext context, double fontScale) => _focusView(context, s, fontScale / ReaderPrefs.baseScale),
               bottom: _dock(s),
-              floatingNote: _Note(icon: note.icon, text: note.text),
+              floatingNote: TimedNote(noteKey: note.text, child: _Note(icon: note.icon, text: note.text)),
             ),
           );
         },
@@ -301,7 +277,11 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
 
   Widget _dock(MemStep s) {
     if (_c.engineAvailable) {
-      return MushafMiniDock(controller: _c);
+      return MushafMiniDock(
+        controller: _c,
+        leading: s.visible ? null : DockAction(icon: _c.showFirstLetter ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded, label: 'تلميح', active: _c.showFirstLetter, onTap: _c.toggleFirstLetter),
+        trailing: DockAction(icon: _paused ? Icons.play_arrow_rounded : Icons.pause_rounded, label: _paused ? 'متابعة' : 'إيقاف مؤقت', active: _paused, onTap: _togglePause),
+      );
     }
     return Center(
       child: s.graded
@@ -316,81 +296,52 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
     );
   }
 
-  /// Turns to the page of the ayah being read and keeps the word being read on screen.
-  void _follow(MemStep s, MushafPages pages) {
+  /// Keeps the word being read on screen (the passage scrolls only when it is longer than the page).
+  void _follow(MemStep s) {
     final String key = '${_c.ayahIndex}:${_c.currentWordIndex}:${s.kind.name}:${s.rep}';
     if (key == _followed) {
       return;
     }
     _followed = key;
-    final int target = pages.pageOf(widget.surah.id, widget.ayahs[_c.ayahIndex].number).clamp(_firstPage, _lastPage).toInt();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;
       }
-      final PageController? pager = _pager;
-      if (pager != null && pager.hasClients && target != _shownPage) {
-        final int index = target - _firstPage;
-        if ((target - _shownPage).abs() > 1 || reduceMotion(context)) {
-          pager.jumpToPage(index);
-        } else {
-          pager.animateToPage(index, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
-        }
-        _shownPage = target;
+      final BuildContext? ctx = _curWordKey.currentContext;
+      if (ctx == null) {
+        return;
       }
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) {
-          return;
-        }
-        final BuildContext? ctx = _curWordKey.currentContext;
-        if (ctx == null) {
-          return;
-        }
-        // Only a page taller than the screen scrolls (the nearest scrollable is that page's own vertical one).
-        final ScrollableState scrollable = Scrollable.of(ctx);
-        final RenderObject? box = ctx.findRenderObject();
-        if (box != null && scrollable.position.maxScrollExtent > 0) {
-          scrollable.position.ensureVisible(box, alignment: 0.5, duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
-        }
-      });
+      final ScrollableState scrollable = Scrollable.of(ctx);
+      final RenderObject? box = ctx.findRenderObject();
+      if (box != null && scrollable.position.maxScrollExtent > 0) {
+        scrollable.position.ensureVisible(box, alignment: 0.5, duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+      }
     });
   }
 
-  /// One printed page of the mushaf. The ayat of the current step are live words; every other ayah on the page is calm
-  /// (dimmed, and masked while the step is a recall from memory so nothing is given away).
-  Widget _page(BuildContext context, MushafLines mushaf, int page, MemStep s, double fontScale) {
-    final List<MushafLine> lines = mushaf.page(page);
-    final bool hasForeign = lines.any((MushafLine l) => l.segments.any((MushafSegment g) => g.surahId != widget.surah.id));
-    return Consumer(
-      builder: (BuildContext context, WidgetRef ref, Widget? _) {
-        final List<Ayah>? extra = hasForeign ? ref.watch(pageAyahsProvider(page)).value : const <Ayah>[];
-        if (extra == null) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final Map<int, List<String>> words = <int, List<String>>{};
-        for (final Ayah a in extra) {
-          if (a.surahId != widget.surah.id) {
-            words[a.id] = splitAyahWords(a.text);
-          }
-        }
-        for (final MushafLine l in lines) {
-          for (final MushafSegment g in l.segments) {
-            if (g.surahId == widget.surah.id && g.ayahNumber <= widget.ayahs.length) {
-              words.putIfAbsent(g.ayahId, () => <String>[for (final AyahWord w in widget.ayahs[g.ayahNumber - 1].words) w.text]);
-            }
-          }
-        }
-        bool live(int ayahId) => ayahId ~/ 1000 == widget.surah.id && ayahId % 1000 - 1 >= s.from && ayahId % 1000 - 1 <= s.to;
-        return MushafPageLayout(
-          page: page,
+  /// The ayat of the current step and nothing else, poured into big lines that fill the page. Text that is not part of the step
+  /// (the rest of the printed page, other ayat) is not drawn at all.
+  Widget _focusView(BuildContext context, MemStep s, double fontScale) {
+    final MediaQueryData mq = MediaQuery.of(context);
+    final List<MushafLine> lines = <MushafLine>[
+      for (int ai = s.from; ai <= s.to; ai++) MushafLine.text(<MushafSegment>[MushafSegment(widget.ayahs[ai].id, 0, widget.ayahs[ai].words.length)]),
+    ];
+    final Map<int, List<String>> words = <int, List<String>>{
+      for (int ai = s.from; ai <= s.to; ai++) widget.ayahs[ai].id: <String>[for (final AyahWord w in widget.ayahs[ai].words) w.text],
+    };
+    return Padding(
+      // Clear of the translucent top bar and bottom bar (and the floating hint), so every line of the passage is readable.
+      padding: EdgeInsets.only(top: mq.padding.top * 0.4 + kReaderTopBar + 4, bottom: mq.padding.bottom * 0.5 + kReaderBottomBar + 50),
+      child: KeyedSubtree(
+        key: ValueKey<String>('${s.kind.name}:${s.from}:${s.to}:${s.rep}'),
+        child: MushafPageLayout(
+          page: widget.ayahs[s.from].number,
+          focus: true,
           fontScale: fontScale,
           lines: lines,
-          surahName: (int id) => ref.read(allSurahsProvider).value?[id - 1].nameAr ?? '',
+          surahName: (int id) => widget.surah.nameAr,
           wordsOf: (int id) => words[id],
           wordBuilder: (BuildContext context, int ayahId, int i, String text, double fontSize) {
-            if (!live(ayahId)) {
-              return Text(s.visible ? text : maskWord(text), softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: fontSize, height: 1.5, color: MushafPalette.mutedInk));
-            }
             final int ai = ayahId % 1000 - 1;
             final AyahProgress p = _c.progressFor(ai);
             final WordStatus st = p.statuses[i];
@@ -409,14 +360,11 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
           },
           markerBuilder: (BuildContext context, int ayahId, double size) {
             final int number = ayahId % 1000;
-            if (!live(ayahId)) {
-              return MushafAyahMedallion(number: number, size: size);
-            }
             final int ai = number - 1;
             return MushafAyahMedallion(number: number, size: size, current: ai == _c.ayahIndex, done: _c.progressFor(ai).complete);
           },
-        );
-      },
+        ),
+      ),
     );
   }
 }
