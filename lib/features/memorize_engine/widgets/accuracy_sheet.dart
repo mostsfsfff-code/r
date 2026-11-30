@@ -87,7 +87,7 @@ class _AccuracyBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const GoldSheetHandle(),
-        const Center(child: Text('عن دقة التصحيح', style: RafiqText.display)),
+        Center(child: Text('عن دقة التصحيح', style: RafiqText.display)),
         const SizedBox(height: 16),
         Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -120,7 +120,7 @@ class _AccuracyBody extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Text(
-              'مستوى المقاطع ${perf['chunkLevel']} • قياس الجهاز ${perf['rho']}\nخيوط النموذج ${perf['ortThreads']} • XNNPACK ${perf['xnnpack'] == true ? 'نعم' : 'لا'} • نافذة حية ${perf['liveWindowS']} ث\nسرعة القراءة ${perf['realRate']} صوت/ث • ${perf['hadrMode'] == true ? 'وضع الحدر: تُرصد الحروف والكلمات فقط' : 'الوضع الكامل'}',
+              'مستوى المقاطع ${perf['chunkLevel']} • قياس الجهاز ${perf['rho']}\nخيوط النموذج ${perf['ortThreads']} • XNNPACK ${perf['xnnpack'] == true ? 'نعم' : 'لا'} • نافذة حية ${perf['liveWindowS']} ث\nسرعة القراءة ${perf['realRate']} صوت/ث',
               style: RafiqText.secondary.copyWith(fontSize: 12.5),
             ),
           ),
@@ -131,7 +131,7 @@ class _AccuracyBody extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(top: 6),
                   child: Text('◆', style: TextStyle(fontSize: 8, color: RafiqColors.goldPrimary)),
                 ),

@@ -87,6 +87,21 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
     }
   }
 
+  /// From the similar-ayat sheet: turn to that ayah (marked), wherever it is in the mushaf.
+  Future<void> _goToAyah(int surahId, int ayah) async {
+    final MushafPages? pages = ref.read(mushafPagesProvider).value;
+    if (pages == null || !mounted) {
+      return;
+    }
+    final int page = pages.pageOf(surahId, ayah);
+    setState(() => _mark = MushafPages.ayahId(surahId, ayah));
+    if ((page - _page).abs() <= 3 && !reduceMotion(context)) {
+      await _pages.animateToPage(page - 1, duration: const Duration(milliseconds: 420), curve: Curves.easeOutCubic);
+    } else {
+      _pages.jumpToPage(page - 1);
+    }
+  }
+
   Future<void> _openSession(Surah surah, EvaluationMode mode, int startIndex) async {
     if (_busy) {
       return;
@@ -121,6 +136,7 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
       surah: surah,
       ayahNumber: ayah.number,
       page: page,
+      onGoToAyah: _goToAyah,
       actions: <AyahInfoAction>[
         AyahInfoAction(label: 'تلاوة من هنا', icon: Icons.mic_rounded, primary: true, onTap: () => _openSession(surah, EvaluationMode.recite, ayah.number - 1)),
         AyahInfoAction(label: 'هيا نحفظ معاً', icon: Icons.school_rounded, onTap: () => openMemorizeSetup(context, surahId: surah.id, fromAyah: ayah.number)),
@@ -146,7 +162,7 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
     final MushafPages? pages = ref.watch(mushafPagesProvider).value;
     final List<Surah>? all = ref.watch(allSurahsProvider).value;
     if (pages == null || all == null) {
-      return const Scaffold(backgroundColor: MushafPalette.paperBottom, body: Center(child: CircularProgressIndicator()));
+      return Scaffold(backgroundColor: MushafPalette.paperBottom, body: Center(child: CircularProgressIndicator()));
     }
     final Surah headSurah = all[pages.startSurah(_page) - 1];
     return Scaffold(
@@ -241,6 +257,15 @@ class _MushafPageView extends ConsumerStatefulWidget {
   final ValueChanged<Ayah> onAyahLongPress;
   final double fontScale;
 
+  // The parent calls setState at every page turn (title, page number): a page whose own inputs did not change must NOT be built
+  // again (each build lays out some 150 words). The long-press callback only depends on the same inputs, so it is left out.
+  @override
+  bool operator ==(Object other) =>
+      other is _MushafPageView && other.page == page && identical(other.surahs, surahs) && other.markId == markId && other.markColor == markColor && other.fontScale == fontScale;
+
+  @override
+  int get hashCode => Object.hash(page, markId, markColor, fontScale);
+
   @override
   ConsumerState<_MushafPageView> createState() => _MushafPageViewState();
 }
@@ -271,11 +296,7 @@ class _MushafPageViewState extends ConsumerState<_MushafPageView> {
       return const SizedBox.expand();
     }
     _index(ayahs);
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 160),
-      builder: (BuildContext context, double t, Widget? child) => Opacity(opacity: t, child: child),
-      child: MushafPageLayout(
+    return MushafPageLayout(
         page: widget.page,
         fontScale: widget.fontScale,
         quarterAt: ref.watch(mushafPagesProvider).value?.quarterStartingAt,
@@ -295,7 +316,6 @@ class _MushafPageViewState extends ConsumerState<_MushafPageView> {
           return Text(text, softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: fontSize, height: 1.5, color: MushafPalette.ink));
         },
         markerBuilder: (BuildContext context, int ayahId, double size) => MushafAyahMedallion(number: ayahId % 1000, size: size, marked: widget.markId == ayahId),
-      ),
     );
   }
 }

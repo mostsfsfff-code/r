@@ -16,6 +16,7 @@ import '../../core/profile/reader_prefs.dart';
 import '../../core/theme/mushaf_palette.dart';
 import '../memorize_engine/recitation_session_controller.dart';
 import '../memorize_engine/widgets/mushaf_chrome.dart';
+import '../feedback/word_sheet.dart';
 import '../memorize_engine/widgets/recitation_widgets.dart';
 import '../mistakes/mistake_log_screen.dart';
 import '../mistakes/mistakes_here.dart';
@@ -329,6 +330,18 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
     final Map<int, List<String>> words = <int, List<String>>{
       for (int ai = s.from; ai <= s.to; ai++) widget.ayahs[ai].id: <String>[for (final AyahWord w in widget.ayahs[ai].words) w.text],
     };
+    int stamp = Object.hash(s.kind, s.from, s.to, s.rep, s.visible, fontScale, _c.showFirstLetter, _c.ayahIndex, mq.padding.top, mq.padding.bottom, mq.size);
+    for (int ai = s.from; ai <= s.to; ai++) {
+      final AyahProgress p = _c.progressFor(ai);
+      stamp = Object.hash(stamp, p.currentWord, p.complete, Object.hashAll(p.statuses), Object.hashAll(p.shakeTokens));
+    }
+    return StampedChild(
+      stamp: stamp,
+      builder: (BuildContext context) => _focusBody(context, s, fontScale, lines, words, mq),
+    );
+  }
+
+  Widget _focusBody(BuildContext context, MemStep s, double fontScale, List<MushafLine> lines, Map<int, List<String>> words, MediaQueryData mq) {
     return Padding(
       // Clear of the translucent top bar and bottom bar (and the floating hint), so every line of the passage is readable.
       padding: EdgeInsets.only(top: mq.padding.top * 0.4 + kReaderTopBar + 4, bottom: mq.padding.bottom * 0.5 + kReaderBottomBar + 50),
@@ -356,6 +369,7 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
               hidden: !s.visible && st == WordStatus.pending,
               showFirstLetter: _c.showFirstLetter,
               shakeToken: p.shakeTokens[i],
+              onTap: () => unawaited(showWordSheet(context, snapshot: _c.snapshotOf(ai, i), audio: () => _c.audioOf(ai))),
             );
           },
           markerBuilder: (BuildContext context, int ayahId, double size) {
@@ -443,28 +457,28 @@ class _Summary extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 30, 20, 30),
         children: <Widget>[
-          const Icon(Icons.verified_rounded, size: 64, color: MushafPalette.correct),
+          Icon(Icons.verified_rounded, size: 64, color: MushafPalette.correct),
           const SizedBox(height: 12),
           const Text('أتممتَ جلسة الحفظ، بارك الله فيك', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Amiri', fontSize: 27, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
           const SizedBox(height: 10),
           Text(
             '${toArabicDigits(chunks.length)} ${chunks.length == 1 ? 'جزء' : 'أجزاء'} • ${toArabicDigits(flow.recallPasses)} تسميعًا من الحفظ • ${toArabicDigits(flow.recallFailures)} منها احتاج إلى إعادة',
             textAlign: TextAlign.center,
-            style: const TextStyle(fontFamily: 'Tajawal', fontSize: 14, height: 1.7, color: MushafPalette.mutedInk),
+            style: TextStyle(fontFamily: 'Tajawal', fontSize: 14, height: 1.7, color: MushafPalette.mutedInk),
           ),
           const SizedBox(height: 18),
           if (weak.isEmpty)
-            const Text('لم يتعثّر لسانك في أي جزء من الحفظ.', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Tajawal', fontSize: 15, fontWeight: FontWeight.w700, color: MushafPalette.correct))
+            Text('لم يتعثّر لسانك في أي جزء من الحفظ.', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Tajawal', fontSize: 15, fontWeight: FontWeight.w700, color: MushafPalette.correct))
           else ...<Widget>[
-            const Text('أجزاء تحتاج إلى مراجعة:', style: TextStyle(fontFamily: 'Tajawal', fontSize: 15, fontWeight: FontWeight.w800, color: MushafPalette.ink)),
+            Text('أجزاء تحتاج إلى مراجعة:', style: TextStyle(fontFamily: 'Tajawal', fontSize: 15, fontWeight: FontWeight.w800, color: MushafPalette.ink)),
             const SizedBox(height: 6),
             for (final int k in weak)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(color: MushafPalette.white.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(12), border: Border.all(color: MushafPalette.doubt.withValues(alpha: 0.7))),
-                  child: Text('الجزء ${toArabicDigits(k + 1)} • ${rangeText(chunks[k].from, chunks[k].to)}', style: const TextStyle(fontFamily: 'Tajawal', fontSize: 14.5, color: MushafPalette.ink)),
+                  decoration: BoxDecoration(color: MushafPalette.paperCard.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(12), border: Border.all(color: MushafPalette.doubt.withValues(alpha: 0.7))),
+                  child: Text('الجزء ${toArabicDigits(k + 1)} • ${rangeText(chunks[k].from, chunks[k].to)}', style: TextStyle(fontFamily: 'Tajawal', fontSize: 14.5, color: MushafPalette.ink)),
                 ),
               ),
           ],

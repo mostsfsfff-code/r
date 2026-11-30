@@ -73,11 +73,13 @@ class WaslWaqf(unittest.TestCase):
             self.assertEqual(self._last(S.judge_ayah(right, w)), ("error", ["waqf_vowel"]), src)               # STOP with a harakah
         self.assertGreaterEqual(n, 4)
 
-    def test_checkbox_off_skips_all_tajweed_checks(self):
+    def test_checkbox_off_still_judges_the_final_vowel(self):
+        """The final vowel (at a stop, or when going on into the next ayah) is a HARAKAH: tashkeel, not a rule of tajweed. The "tajweed"
+        checkbox off used to skip it; now it must give exactly the same verdict as with the checkbox on."""
         S = self.S
         for src, w, clean, right, wrong in self._clips():
-            self.assertEqual(self._last(S.judge_ayah(right, w, tajweed=False))[1], [], src)
-            self.assertEqual(self._last(S.judge_ayah(wrong, w, continues=True, tajweed=False))[1], [], src)
+            self.assertEqual(self._last(S.judge_ayah(right, w, tajweed=False)), self._last(S.judge_ayah(right, w)), src)
+            self.assertEqual(self._last(S.judge_ayah(wrong, w, continues=True, tajweed=False)), self._last(S.judge_ayah(wrong, w, continues=True)), src)
 
     def test_live_prefix_never_gets_the_ayah_end_check(self):
         S = self.S

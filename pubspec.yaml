@@ -29,6 +29,9 @@ dependencies:
   onnxruntime_v2: ^1.23.2+2
   sqflite: ^2.4.2
   timezone: ^0.9.4
+  # Sends the objection records + recordings (one zip) through the phone's share sheet. Pinned below 11 on purpose: the
+  # newer majors changed the Android plugin setup (same Kotlin / AGP concern as the other plugins pinned here).
+  share_plus: ^10.1.4
 
 dev_dependencies:
   flutter_test:
@@ -42,6 +45,7 @@ flutter:
     - assets/qps_reference.bin
     - assets/quran_text.json
     - assets/mushaf_pages.json
+    - assets/mutashabihat.json
     - assets/mushaf_lines.json
     - assets/licenses/
     - assets/sfx/

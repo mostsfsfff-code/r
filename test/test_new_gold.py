@@ -89,6 +89,24 @@ class NewGold(unittest.TestCase):
             self.assertTrue(any(t["tier"] == "error" and (t.get("event") or {}).get("kind") == "shadda_idgham"
                                 for t in r["words"][2]["tokens"]), tag)
 
+    def test_tajweed_off_drops_only_the_rules(self):
+        """The checkbox "tajweed" off: no madd lengths / ghunna / ikhfa / idgham / iqlab / qalqala, but every letter, harakah and the
+        WRITTEN shadda are still judged (it used to drop shadda, sukun and the final vowel too), and nothing correct becomes an error."""
+        for tag in ("a", "b"):
+            for k, m in self.meta["correct"].items():
+                ws = _words(self.ayah, m["s"], m["a0"], m["a1"])
+                r = self.S.judge_ayah(self.z[f"{tag}_{k}"].astype(np.float64), ws, lp50=self.z[f"{tag}50_{k}"].astype(np.float64), tajweed=False, decisive=True)
+                self.assertEqual(sum(w["tier"] == "error" for w in r["words"]), 0, (tag, k))
+        def caught(k):
+            m = self.meta["wrong"][k]; ws = _words(self.ayah, m["s"], m["a"], m["a"])
+            if m["partial_words"]: ws = ws[:m["partial_words"]]
+            r = self.S.judge_ayah(self.z[f"a_{k}"].astype(np.float64), ws, lp50=self.z[f"a50_{k}"].astype(np.float64), tajweed=False, decisive=True)
+            return any(r["words"][i]["tier"] == "error" for i in m["targets"] if i < len(r["words"]))
+        for k in ("w02", "w04", "w15"):       # a wrong letter, and the shadda dropped (twice)
+            self.assertTrue(caught(k), k)
+        for k in ("w05", "w06", "w09", "w10", "w13", "w14"):   # madd lengths, qalqala, iqlab, idgham, ikhfa: rules, not judged
+            self.assertFalse(caught(k), k)
+
     def test_deliberate_errors_detected(self):
         for tag in ("a", "b"):
             hit, total = 0, 0

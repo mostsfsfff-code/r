@@ -35,7 +35,7 @@ DEFAULT_CALIBRATION = {
     # (rec_a fully correct, rec_b deliberate errors) -- see AUDIT/ENGINE docs. Replace with calibrate.py output.
     # error = free-decode disagrees AND gop < tauHard; doubt = gop < tauSoft.
     "tau": {
-        "vowel_sub": [-14.5, -13.0], "vowel_del": [-28.0, -17.9], "consonant_sub": [-11.0, -4.7], "consonant_sub_fast": [-8.0, -8.0],
+        "vowel_sub": [-14.5, -13.0], "vowel_del": [-28.0, -17.9], "consonant_sub": [-11.0, -4.7],
     },
     "no_gop_sentinel": 99.0,
     "madd_beats_error": 2, "madd_beats_doubt": 1,
@@ -398,7 +398,9 @@ def judge_madd_count(n: int, lo: int, hi: int, pausal: bool, alif: bool = True):
     return "ok"
 
 
-def _tajweed_events(lp, exp, spans, ivs, toks, cfg, lp50=None, rate=0.0):
+def _tajweed_events(lp, exp, spans, ivs, toks, cfg, lp50=None, rate=0.0, rules=True, written_shadda=frozenset()):
+    """rules=False keeps only what is tashkeel / letters: a vowel on a sukun letter, a madd letter that vanished completely, and the
+    doubling of a letter that carries a WRITTEN shadda; the madd lengths, ghunna, ikhfa / idgham / iqlab and qalqala are skipped."""
     syms = [VOCAB[i] for i in exp]
     p = 0; runs_ = []
     while p < len(syms):
@@ -425,6 +427,7 @@ def _tajweed_events(lp, exp, spans, ivs, toks, cfg, lp50=None, rate=0.0):
                     MADD_ZERO_LOG.append((rec["sym"], round(zpk, 3)))
                     if MADD_ZERO_ERROR and zpk < MADD_ZERO_PEAK and rate <= MADD_ZERO_MAX_RATE: _raise(rec, "error")
                 continue
+            if not rules: continue          # only the length of the madd is a rule
             later = [t for t, _ in em50 if t > mine[-1]]
             gap = (later[0] - mine[-1]) if later else 999
             pausal = q + 1 >= len(syms) or gap >= MADD_PAUSE_GAP
@@ -435,7 +438,7 @@ def _tajweed_events(lp, exp, spans, ivs, toks, cfg, lp50=None, rate=0.0):
             _raise(rec, tier)
             continue
         if kind == "madd":
-            if tempo is None or q + 1 >= len(syms): continue
+            if not rules or tempo is None or q + 1 >= len(syms): continue
             d = spans[q + 1][0] - spans[p][0]
             r = d / tempo * 2.0
             lo, hi = ivs.get(p, (q - p + 1, q - p + 1))
@@ -452,7 +455,7 @@ def _tajweed_events(lp, exp, spans, ivs, toks, cfg, lp50=None, rate=0.0):
             tier = "error" if m < hard + shift["hard_shift"] else ("doubt" if m < soft + shift["soft_shift"] else "ok")
             rec["sukun"] = {"margin": round(m, 3), "alt": name}
             _raise(rec, tier)
-        if lp50 is not None and syms[p] in PRESENCE_KINDS:
+        if rules and lp50 is not None and syms[p] in PRESENCE_KINDS:
             a_ = max(0, 2 * spans[p][0] - 6)
             b_ = min(len(lp50) - 1, 2 * spans[q][1] + 6)
             peak = float(np.exp(lp50[a_:b_ + 1, exp[p]]).max())
@@ -462,7 +465,7 @@ def _tajweed_events(lp, exp, spans, ivs, toks, cfg, lp50=None, rate=0.0):
                 rec["event"] = {"kind": PRESENCE_KINDS[syms[p]], "margin": round(peak, 3), "alt": "absent", "presence": True}
             _raise(rec, tier)
             if syms[p] in ("ڇ", "۾"): continue         # presence replaces the margin test for these two sounds
-        if kind in EVENT_TAU:
+        if kind in EVENT_TAU and (rules or (kind in ("shadda_idgham", "ghunna_shadda") and rec["w"] in written_shadda)):
             alts = _event_alts(syms, p, q, kind)
             m, name = _event_margin(lp, syms, spans, p, q, alts)
             hard, soft = EVENT_TAU[kind]
@@ -584,25 +587,6 @@ def _repeated_words(exp, wmap, dec, ins, toks):
             _raise(rec, "error")
 
 
-# Missing word (hadr mode): most of a word's letters are absent from the decode (the reciter skipped the word). Calibrated: gold word_deleted clip,
-# 0 false errors on 23 correct clips and on the four mushaf-al-hadr surahs (see test_fast_mode.py).
-MISSING_MIN_CONS = 2
-MISSING_MAX_RATE = 20.0   # real sounds/s above which dropped letters are normal (mushaf al-hadr 28-38: 7-17 false 'missing word' errors per surah)
-MISSING_FRACTION = 0.75
-
-
-def _missing_words(exp, wmap, toks):
-    nw = (max(wmap) + 1) if wmap else 0
-    for w in range(nw):
-        ts = [t for t in toks if t["w"] == w and t["class"] == "consonant" and t.get("gop") is not None]
-        if len(ts) < MISSING_MIN_CONS: continue
-        gone = [t for t in ts if t["free"] == "del"]
-        if len(gone) >= MISSING_MIN_CONS and len(gone) / len(ts) >= MISSING_FRACTION:
-            rec = gone[0]
-            rec["event"] = {"kind": "word_missing"}
-            _raise(rec, "error")
-
-
 # Wasl (the reciter goes on into the next ayah): the ayah-final word is read with its harakah, so none of the vowels is an error
 # EXCEPT a different one than the Quranic text has. Error only if a wrong vowel is preferred over BOTH "none" and the right one
 # (margin > 0). On the 90 ayah boundaries of two continuous correct recordings (sheikh r55, fast reciter r65) the margin never
@@ -697,14 +681,14 @@ def resolve_doubts(toks: list[dict]):
 
 
 def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, rate_sps: float | None = None, lp50: np.ndarray | None = None,
-                ayah_end: bool = True, continues: bool = False, tajweed: bool = True, decisive: bool = False, tempo: float = 1.0, fast: bool = False):
+                ayah_end: bool = True, continues: bool = False, tajweed: bool = True, decisive: bool = False, tempo: float = 1.0):
     """Full-ayah (final-pass) judgement. Returns per-word dicts with tier and per-token evidence.
     ayah_end  : the last word of `words` is the last word of the ayah (False for live prefixes of an unfinished ayah).
     continues : the reciter went on into the next ayah (wasl): the last letter keeps its harakah, a stop is not expected.
     decisive  : True = no doubt tier (token or word): a doubt token is resolved to ok (`resolve_doubts`); only certain errors remain - the app's no-limbo policy.
-    fast      : hadr mode. `logits` MUST be the 50 fps head (the 25 fps one cannot hold 28-38 sounds/s: CTC needs frames >= tokens). Only letters and
-                whole-word facts are judged: vowels/tajweed/waqf/wasl are not (they dissolve acoustically at that speed); repeat and missing words are.
-    tajweed   : False = letters and harakat only (no tajweed events, no waqf/wasl checks) - the user's checkbox."""
+    tajweed   : False = the RULES of tajweed are not judged (madd lengths, ghunna, ikhfa / idgham / iqlab, qalqala, nasal rules). Everything about
+                the reading itself stays judged exactly as when True: every letter, every harakah, the shadda that is WRITTEN, a vowel on a sukun letter,
+                a madd letter that vanished, the final vowel at a stop / when going on, repeated words - the user's checkbox."""
     cfg = cfg or Cfg()
     if ayah_end and continues and words:
         words = continue_form(words)
@@ -742,7 +726,6 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
             key = "vowel_sub" if cls == "vowel" else "consonant_sub"
             if cls == "vowel" and rec["alt"] == "∅":
                 key = "vowel_del"
-            if fast and key == "consonant_sub": key = "consonant_sub_fast"
             hard, soft = cfg.tau(key)
             disagree = status != "match"
             geminate_tail = p > 0 and exp[p - 1] == exp[p]  # 2nd letter of a doubled run: judged as run length below
@@ -756,20 +739,16 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
                 _vowel_presence(rec, lp50n, exp, spans, p, wmap, len(words), align50, dec50)
         if cls == "vowel": rec["carrier"] = _carrier(exp, wmap, p)
         toks.append(rec)
-    if fast:
-        for rec in toks:
-            if rec["class"] != "consonant": rec["tier"] = "ok"   # vowels / nasals / madd: not judged at hadr speed
-        tajweed = False
     if lp50 is not None: lp50 = log_softmax(lp50, 1.0)
-    if tajweed:
-        _tajweed_events(lp_c, exp, spans, ivs, toks, cfg, lp50, speech_rate(exp, spans, tempo))
-        if ayah_end:
-            if continues:
-                _wasl_vowel(lp_v, exp, words[-1]["uthmani"], toks)
-            else:
-                _waqf_vowel(lp_v, exp, dec, ins, toks)
+    # tajweed=False drops only the RULES; the written shadda is tashkeel, so its words are passed on to be judged anyway
+    written_shadda = {i for i, w in enumerate(words) if "\u0651" in w["uthmani"]}
+    _tajweed_events(lp_c, exp, spans, ivs, toks, cfg, lp50, speech_rate(exp, spans, tempo), rules=tajweed, written_shadda=written_shadda)
+    if ayah_end:
+        if continues:
+            _wasl_vowel(lp_v, exp, words[-1]["uthmani"], toks)
+        else:
+            _waqf_vowel(lp_v, exp, dec, ins, toks)
     _repeated_words(exp, wmap, dec, ins, toks)
-    if fast and speech_rate(exp, spans, tempo, 50.0) <= MISSING_MAX_RATE: _missing_words(exp, wmap, toks)
     if decisive: resolve_doubts(toks)
     order = {"ok": 0, "doubt": 1, "error": 2}
     out = []

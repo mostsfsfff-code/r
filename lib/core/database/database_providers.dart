@@ -1,14 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/mushaf/ayah_search.dart';
 import '../data/mushaf_lines.dart';
 import '../data/mushaf_pages.dart';
+import '../data/mutashabihat.dart';
+import '../data/quran_seed.dart';
 import 'models.dart';
 import 'rafiq_database.dart';
 
 final databaseProvider = FutureProvider<RafiqDatabase>((ref) async {
   final RafiqDatabase db = RafiqDatabase();
   await db.open();
+  // A little after the app is up, and in the background: build the words of every surah, so that opening a surah (or the
+  // recitation moving to another one) never waits for them.
+  unawaited(Future<void>.delayed(const Duration(seconds: 10), db.warmAllWords));
   ref.onDispose(() {
     db.close();
   });
@@ -72,3 +79,9 @@ final ayahSearchIndexProvider = FutureProvider<AyahSearchIndex>((ref) async {
   final RafiqDatabase db = await ref.watch(databaseProvider.future);
   return AyahSearchIndex(await db.getAllAyahTexts());
 });
+
+/// The similar-wording ayat of the whole Quran (loaded once).
+final mutashabihatProvider = FutureProvider<Mutashabihat>((ref) => Mutashabihat.load());
+
+/// The plain text of every surah (loaded once): enough to show an ayah without building its words in the database.
+final quranSeedsProvider = FutureProvider<List<SurahSeed>>((ref) => loadSurahSeeds());

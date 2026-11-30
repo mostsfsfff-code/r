@@ -192,7 +192,7 @@ class _MicPulseButtonState extends State<MicPulseButton> with SingleTickerProvid
   @override
   Widget build(BuildContext context) {
     final double s = widget.size;
-    const Color base = RafiqColors.goldPrimary;
+    final Color base = RafiqColors.goldPrimary;
     return Tooltip(
       message: widget.tooltip,
       child: SizedBox(
@@ -205,7 +205,7 @@ class _MicPulseButtonState extends State<MicPulseButton> with SingleTickerProvid
               SizedBox(
                 width: s + 14,
                 height: s + 14,
-                child: const CircularProgressIndicator(strokeWidth: 2.5, color: RafiqColors.goldPrimary),
+                child: CircularProgressIndicator(strokeWidth: 2.5, color: RafiqColors.goldPrimary),
               ),
             if (widget.listening)
               RepaintBoundary(
@@ -226,7 +226,7 @@ class _MicPulseButtonState extends State<MicPulseButton> with SingleTickerProvid
                   end: Alignment.bottomCenter,
                   colors: widget.enabled || widget.busy
                       ? const <Color>[RafiqColors.goldButtonTop, RafiqColors.goldButtonBottom]
-                      : const <Color>[RafiqColors.goldHairlineStrong, RafiqColors.goldHairlineStrong],
+                      : <Color>[RafiqColors.goldHairlineStrong, RafiqColors.goldHairlineStrong],
                 ),
                 boxShadow: <BoxShadow>[
                   BoxShadow(

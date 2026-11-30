@@ -244,10 +244,10 @@ class _MemorizeSetupScreenState extends ConsumerState<MemorizeSetupScreen> {
                   for (int i = 0; i < chunks.length; i++)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(color: MushafPalette.white.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(10), border: Border.all(color: MushafPalette.goldDark.withValues(alpha: 0.5))),
+                      decoration: BoxDecoration(color: MushafPalette.paperCard.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(10), border: Border.all(color: MushafPalette.goldDark.withValues(alpha: 0.5))),
                       child: Text(
                         chunks[i].length == 1 ? '${toArabicDigits(i + 1)}: ${toArabicDigits(chunks[i].from + 1)}' : '${toArabicDigits(i + 1)}: ${toArabicDigits(chunks[i].from + 1)}–${toArabicDigits(chunks[i].to + 1)}',
-                        style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: MushafPalette.ink),
+                        style: TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: MushafPalette.ink),
                       ),
                     ),
                 ],
@@ -271,7 +271,7 @@ class _MemorizeSetupScreenState extends ConsumerState<MemorizeSetupScreen> {
             },
           ),
         ),
-        const Padding(
+        Padding(
           padding: EdgeInsets.fromLTRB(4, 0, 4, 14),
           child: Text(
             'تقرأ كل جزء والنص أمامك بعدد المرات، ثم يختفي النص فتسمّعه من حفظك. إن أصبتَ انتقلتَ إلى ما بعده، وإن لم تُصب كرّرتَه مرتين ثم تابعتَ. وبعد كل جزء تسمّع كل ما حفظتَه قبله معه.',
@@ -312,7 +312,7 @@ class _Section extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: MushafPalette.white.withValues(alpha: 0.42),
+        color: MushafPalette.paperCard.withValues(alpha: 0.42),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: MushafPalette.goldDark.withValues(alpha: 0.4)),
       ),
@@ -344,7 +344,7 @@ class _ModeChip extends StatelessWidget {
         duration: const Duration(milliseconds: 160),
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: on ? MushafPalette.greenDeep : MushafPalette.white.withValues(alpha: 0.45),
+          color: on ? MushafPalette.greenDeep : MushafPalette.paperCard.withValues(alpha: 0.45),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: on ? MushafPalette.gold : MushafPalette.goldDark.withValues(alpha: 0.45)),
         ),
@@ -385,7 +385,7 @@ class _Stepper extends StatelessWidget {
 
     return Row(
       children: <Widget>[
-        Expanded(child: Text(label, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 15, fontWeight: FontWeight.w700, color: MushafPalette.ink))),
+        Expanded(child: Text(label, style: TextStyle(fontFamily: 'Tajawal', fontSize: 15, fontWeight: FontWeight.w700, color: MushafPalette.ink))),
         btn(Icons.remove_rounded, value > min, () => onChanged(value - 1)),
         InkWell(
           onTap: onTapValue,

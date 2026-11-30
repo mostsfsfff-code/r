@@ -1,3 +1,5 @@
+import '../../core/theme/dark_mode.dart';
+import '../feedback/feedback_center_screen.dart';
 import '../../core/theme/rafiq_background.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -68,7 +70,17 @@ class SettingsScreen extends ConsumerWidget {
     final ColorScheme scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('حسابي')),
+      appBar: AppBar(
+        title: const Text('حسابي'),
+        actions: <Widget>[
+          IconButton(
+            tooltip: AppDarkMode.isDark ? 'الوضع النهاري' : 'الوضع الليلي',
+            onPressed: AppDarkMode.toggle,
+            icon: Icon(AppDarkMode.isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
+          ),
+          const SizedBox(width: 6),
+        ],
+      ),
       body: RafiqBackground(child: profile == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -156,6 +168,16 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                 ],
                 const SizedBox(height: 24),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.flag_outlined, color: scheme.primary),
+                  title: const Text('سجل اعتراضاتي على الأحكام'),
+                  subtitle: const Text('اضغط على أي كلمة أثناء التلاوة لتعرف سبب الحكم وتعترض عليه'),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (BuildContext _) => const FeedbackCenterScreen()),
+                  ),
+                ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(Icons.verified_outlined, color: scheme.primary),

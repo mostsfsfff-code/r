@@ -70,7 +70,7 @@ Path cartouchePath(Rect r, {double? tip}) {
     ..close();
 }
 
-Shader _foil(Rect r) => const LinearGradient(
+Shader _foil(Rect r) => LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
       colors: <Color>[MushafPalette.goldFoilHi, MushafPalette.gold, MushafPalette.goldDark, MushafPalette.gold, MushafPalette.goldFoilHi],
@@ -232,7 +232,7 @@ class _CartouchePainter extends CustomPainter {
     canvas.drawPath(
       outer,
       Paint()
-        ..shader = const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.paperTop, MushafPalette.paperDeep]).createShader(r),
+        ..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.paperTop, MushafPalette.paperDeep]).createShader(r),
     );
     canvas.drawPath(
       outer,

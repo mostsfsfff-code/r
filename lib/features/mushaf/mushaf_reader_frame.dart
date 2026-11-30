@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../core/profile/reader_prefs.dart';
 import '../../core/tajweed/arabic_text.dart';
 import '../../core/theme/mushaf_ornaments.dart';
+import '../../core/theme/dark_mode.dart';
 import '../../core/theme/mushaf_palette.dart';
 import '../memorize_engine/widgets/mushaf_chrome.dart';
 
@@ -105,7 +106,7 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
     final double bottomPad = _safeBottom * 0.5 + 4;
     final double noteBottom = (_chrome ? _safeBottom + kReaderBottomBar : bottomPad) + 8;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: _chrome ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      value: (_chrome || AppDarkMode.isDark) ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: Stack(
         children: <Widget>[
           const Positioned.fill(child: MushafPaper(child: SizedBox.expand())),
@@ -220,6 +221,11 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
                     active: _sizeOpen,
                     onPressed: () => setState(() => _sizeOpen = !_sizeOpen),
                   ),
+                  MushafBarAction(
+                    icon: AppDarkMode.isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                    tooltip: AppDarkMode.isDark ? 'الوضع النهاري' : 'الوضع الليلي',
+                    onPressed: AppDarkMode.toggle,
+                  ),
                   ...widget.actions,
                   const SizedBox(width: 4),
                 ],
@@ -313,7 +319,7 @@ class MushafBarMenu extends StatelessWidget {
       tooltip: 'المزيد',
       padding: EdgeInsets.zero,
       color: MushafPalette.paperTop,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: MushafPalette.goldDark)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: MushafPalette.goldDark)),
       icon: const Icon(Icons.more_vert_rounded, color: MushafPalette.gold, size: 22),
       constraints: const BoxConstraints(minWidth: 190),
       onSelected: (int i) => entries[i].onTap(),
@@ -326,7 +332,7 @@ class MushafBarMenu extends StatelessWidget {
               children: <Widget>[
                 Icon(entries[i].icon, size: 20, color: MushafPalette.greenMid),
                 const SizedBox(width: 12),
-                Expanded(child: Text(entries[i].label, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 14.5, fontWeight: FontWeight.w700, color: MushafPalette.ink))),
+                Expanded(child: Text(entries[i].label, style: TextStyle(fontFamily: 'Tajawal', fontSize: 14.5, fontWeight: FontWeight.w700, color: MushafPalette.ink))),
               ],
             ),
           ),
@@ -346,7 +352,7 @@ class _SizePanel extends StatelessWidget {
       color: MushafPalette.paperTop,
       elevation: 8,
       shadowColor: MushafPalette.shade,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: const BorderSide(color: MushafPalette.goldDark, width: 1.2)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: MushafPalette.goldDark, width: 1.2)),
       child: Directionality(
         textDirection: TextDirection.rtl,
         child: Padding(
@@ -364,7 +370,7 @@ class _SizePanel extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
                         Text('${toArabicDigits(ReaderPrefs.percentOf(v))}٪', textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 20, height: 1.1, fontWeight: FontWeight.w800, color: MushafPalette.greenDeep)),
-                        const Text('حجم الخط', style: TextStyle(fontFamily: 'Tajawal', fontSize: 11.5, color: MushafPalette.mutedInk)),
+                        Text('حجم الخط', style: TextStyle(fontFamily: 'Tajawal', fontSize: 11.5, color: MushafPalette.mutedInk)),
                       ],
                     ),
                   ),
@@ -375,7 +381,7 @@ class _SizePanel extends StatelessWidget {
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints.tightFor(width: 40, height: 44),
                     onPressed: (v - ReaderPrefs.baseScale).abs() < 0.005 ? null : () => _bump(ReaderPrefs.baseScale - v),
-                    icon: const Icon(Icons.restart_alt_rounded, size: 24, color: MushafPalette.goldDark),
+                    icon: Icon(Icons.restart_alt_rounded, size: 24, color: MushafPalette.goldDark),
                   ),
                 ],
               );

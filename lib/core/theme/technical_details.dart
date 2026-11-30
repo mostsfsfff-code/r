@@ -19,7 +19,7 @@ class TechnicalDetails extends StatelessWidget {
         childrenPadding: EdgeInsets.zero,
         iconColor: RafiqColors.goldPrimary,
         collapsedIconColor: RafiqColors.goldPrimary,
-        title: const Text('التفاصيل التقنية', style: RafiqText.caption),
+        title: Text('التفاصيل التقنية', style: RafiqText.caption),
         children: <Widget>[
           Directionality(
             textDirection: TextDirection.ltr,

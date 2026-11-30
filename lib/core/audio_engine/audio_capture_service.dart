@@ -13,6 +13,7 @@ class AudioCaptureService {
   StreamSubscription<Uint8List>? _subscription;
   bool _running = false;
   int? _pendingByte;
+  void Function(Float32List samples, double level)? _onChunk;
 
   bool get isRunning => _running;
 
@@ -28,6 +29,7 @@ class AudioCaptureService {
       return;
     }
     _pendingByte = null;
+    _onChunk = onChunk;
     final Stream<Uint8List> stream = await _recorder.startStream(
       const RecordConfig(
         encoder: AudioEncoder.pcm16bits,
@@ -41,8 +43,14 @@ class AudioCaptureService {
       if (samples.isEmpty) {
         return;
       }
-      onChunk(samples, _rmsLevel(samples));
+      _onChunk?.call(samples, _rmsLevel(samples));
     });
+  }
+
+  /// Sends the chunks of the RUNNING recording to another listener without stopping the microphone (not one sample is lost):
+  /// used when the reader is found in another surah and a new recitation screen takes over.
+  void redirect(void Function(Float32List samples, double level) onChunk) {
+    _onChunk = onChunk;
   }
 
   Future<void> stop() async {

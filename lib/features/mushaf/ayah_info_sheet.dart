@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/data/mushaf_pages.dart';
+import '../../core/data/mutashabihat.dart';
 import '../../core/database/database_providers.dart';
 import '../../core/database/models.dart';
 import '../../core/tajweed/arabic_text.dart';
@@ -10,6 +13,7 @@ import '../../core/tajweed/tajweed_rule.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/mushaf_ornaments.dart';
 import '../../core/theme/mushaf_palette.dart';
+import 'mutashabihat_sheet.dart';
 
 /// A button at the foot of the ayah sheet.
 class AyahInfoAction {
@@ -31,6 +35,7 @@ Future<void> showAyahInfoSheet(
   required int ayahNumber,
   required int page,
   List<AyahInfoAction> actions = const <AyahInfoAction>[],
+  void Function(int surahId, int ayahNumber)? onGoToAyah,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -38,17 +43,18 @@ Future<void> showAyahInfoSheet(
     useSafeArea: true,
     backgroundColor: Colors.transparent,
     barrierColor: MushafPalette.shade.withValues(alpha: 0.38),
-    builder: (BuildContext sheetContext) => _AyahInfoBody(surah: surah, ayahNumber: ayahNumber, page: page, actions: actions, close: () => Navigator.of(sheetContext).pop()),
+    builder: (BuildContext sheetContext) => _AyahInfoBody(surah: surah, ayahNumber: ayahNumber, page: page, actions: actions, onGoToAyah: onGoToAyah, close: () => Navigator.of(sheetContext).pop()),
   );
 }
 
 class _AyahInfoBody extends ConsumerStatefulWidget {
-  const _AyahInfoBody({required this.surah, required this.ayahNumber, required this.page, required this.actions, required this.close});
+  const _AyahInfoBody({required this.surah, required this.ayahNumber, required this.page, required this.actions, required this.onGoToAyah, required this.close});
 
   final Surah surah;
   final int ayahNumber;
   final int page;
   final List<AyahInfoAction> actions;
+  final void Function(int surahId, int ayahNumber)? onGoToAyah;
   final VoidCallback close;
 
   @override
@@ -109,6 +115,7 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
     final List<Widget> sections = <Widget>[
       _header(),
       if (ayah != null) _textCard(ayah) else const Padding(padding: EdgeInsets.symmetric(vertical: 26), child: Center(child: SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.4)))),
+      _similarButton(),
       _stats(<_Stat>[
         _Stat('الجزء', pages == null ? '…' : toArabicDigits(pages.juzOfId(_ayahId))),
         _Stat('الصفحة', toArabicDigits(widget.page)),
@@ -124,7 +131,7 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
 
     return Container(
       decoration: BoxDecoration(
-        gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.paperTop, MushafPalette.paperBottom]),
+        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.paperTop, MushafPalette.paperBottom]),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
         border: Border(top: BorderSide(color: MushafPalette.gold.withValues(alpha: 0.95), width: 2)),
       ),
@@ -168,7 +175,7 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text('سورة ${widget.surah.nameAr}', style: const TextStyle(fontFamily: 'Amiri', fontSize: 26, height: 1.2, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
-              Text('الآية ${toArabicDigits(widget.ayahNumber)} من ${toArabicDigits(widget.surah.ayahCount)} • صفحة ${toArabicDigits(widget.page)}', style: const TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, fontWeight: FontWeight.w600, color: MushafPalette.mutedInk)),
+              Text('الآية ${toArabicDigits(widget.ayahNumber)} من ${toArabicDigits(widget.surah.ayahCount)} • صفحة ${toArabicDigits(widget.page)}', style: TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, fontWeight: FontWeight.w600, color: MushafPalette.mutedInk)),
             ],
           ),
         ),
@@ -180,11 +187,11 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
       decoration: BoxDecoration(
-        color: MushafPalette.white.withValues(alpha: 0.45),
+        color: MushafPalette.paperCard.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: MushafPalette.goldDark.withValues(alpha: 0.55)),
       ),
-      child: Text(ayah.text, textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: const TextStyle(fontFamily: 'AmiriQuran', fontSize: 25, height: 2.0, color: MushafPalette.ink)),
+      child: Text(ayah.text, textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: 25, height: 2.0, color: MushafPalette.ink)),
     );
   }
 
@@ -210,7 +217,7 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           if (never)
-            const Text('لم تتدرّب على هذه الآية بعد. ابدأ تلاوتها ليظهر مستواك هنا.', style: TextStyle(fontFamily: 'Tajawal', fontSize: 14, height: 1.6, color: MushafPalette.mutedInk))
+            Text('لم تتدرّب على هذه الآية بعد. ابدأ تلاوتها ليظهر مستواك هنا.', style: TextStyle(fontFamily: 'Tajawal', fontSize: 14, height: 1.6, color: MushafPalette.mutedInk))
           else ...<Widget>[
             Row(
               children: <Widget>[
@@ -232,7 +239,7 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
             const SizedBox(height: 6),
             Text(
               '${toArabicDigits(st.attempts)} محاولة${st.lastPracticed == null ? '' : ' • آخر تدريب ${_ago(st.lastPracticed!)}'}',
-              style: const TextStyle(fontFamily: 'Tajawal', fontSize: 13, color: MushafPalette.mutedInk),
+              style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, color: MushafPalette.mutedInk),
             ),
           ],
         ],
@@ -245,7 +252,7 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
     return _Panel(
       title: 'أحكام التجويد في الآية',
       child: list.isEmpty
-          ? const Text('لا حكم تجويد يُرصد في هذه الآية.', style: TextStyle(fontFamily: 'Tajawal', fontSize: 14, color: MushafPalette.mutedInk))
+          ? Text('لا حكم تجويد يُرصد في هذه الآية.', style: TextStyle(fontFamily: 'Tajawal', fontSize: 14, color: MushafPalette.mutedInk))
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -269,12 +276,54 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
                       ? const SizedBox(width: double.infinity)
                       : Padding(
                           padding: const EdgeInsets.only(top: 10),
-                          child: Text(_rule!.tip, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 14, height: 1.7, color: MushafPalette.ink)),
+                          child: Text(_rule!.tip, style: TextStyle(fontFamily: 'Tajawal', fontSize: 14, height: 1.7, color: MushafPalette.ink)),
                         ),
                 ),
-                if (_rule == null) const Padding(padding: EdgeInsets.only(top: 8), child: Text('المس حكمًا لقراءة شرحه.', style: TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: MushafPalette.mutedInk))),
+                if (_rule == null) Padding(padding: EdgeInsets.only(top: 8), child: Text('المس حكمًا لقراءة شرحه.', style: TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: MushafPalette.mutedInk))),
               ],
             ),
+    );
+  }
+
+  /// The "المتشابهات" button, right under the ayah: how many ayat are worded like this one, and a tap opens them all.
+  Widget _similarButton() {
+    final AsyncValue<Mutashabihat> data = ref.watch(mutashabihatProvider);
+    final int? count = data.value?.countOf(_ayahId);
+    final bool ready = count != null && count > 0;
+    final String sub = count == null ? 'جارٍ التحميل…' : (count == 0 ? 'لا توجد آيات تشبهها في اللفظ' : '${toArabicDigits(count)} ${count == 1 ? 'آية تشبهها' : 'آيات تشبهها'} في اللفظ');
+    return Material(
+      color: ready ? MushafPalette.greenDeep : Colors.transparent,
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(22),
+        onTap: !ready
+            ? null
+            : () {
+                final NavigatorState nav = Navigator.of(context);
+                widget.close();
+                unawaited(showMutashabihatSheet(nav.context, surah: widget.surah, ayahNumber: widget.ayahNumber, onGoToAyah: widget.onGoToAyah));
+              },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), border: Border.all(color: ready ? MushafPalette.gold : MushafPalette.goldDark.withValues(alpha: 0.35), width: ready ? 1.6 : 1.1)),
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.compare_arrows_rounded, size: 26, color: ready ? MushafPalette.goldLight : MushafPalette.mutedInk.withValues(alpha: 0.6)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text('المتشابهات', style: TextStyle(fontFamily: 'Tajawal', fontSize: 16.5, fontWeight: FontWeight.w800, color: ready ? MushafPalette.goldLight : MushafPalette.mutedInk)),
+                    Text(sub, style: TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: ready ? MushafPalette.white.withValues(alpha: 0.85) : MushafPalette.mutedInk.withValues(alpha: 0.8))),
+                  ],
+                ),
+              ),
+              if (ready) const Icon(Icons.chevron_left_rounded, size: 26, color: MushafPalette.goldLight),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -289,7 +338,7 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(color: MushafPalette.wrong.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(14), border: Border.all(color: MushafPalette.wrong.withValues(alpha: 0.45))),
-              child: Text('${e.wordText} • ${ruleDisplayName(e.ruleType)}${e.count > 1 ? ' ×${toArabicDigits(e.count)}' : ''}', style: const TextStyle(fontFamily: 'Tajawal', fontSize: 13, fontWeight: FontWeight.w700, color: MushafPalette.wrong)),
+              child: Text('${e.wordText} • ${ruleDisplayName(e.ruleType)}${e.count > 1 ? ' ×${toArabicDigits(e.count)}' : ''}', style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, fontWeight: FontWeight.w700, color: MushafPalette.wrong)),
             ),
         ],
       ),
@@ -314,7 +363,7 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
                       ..clearSnackBars()
                       ..showSnackBar(const SnackBar(content: Text('نُسخت الآية')));
                   },
-            icon: const Icon(Icons.copy_rounded, color: MushafPalette.goldDark),
+            icon: Icon(Icons.copy_rounded, color: MushafPalette.goldDark),
           ),
           for (final AyahInfoAction a in widget.actions) ...<Widget>[
             const SizedBox(width: 8),
@@ -351,7 +400,7 @@ class _StatTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
       decoration: BoxDecoration(
-        color: MushafPalette.white.withValues(alpha: 0.4),
+        color: MushafPalette.paperCard.withValues(alpha: 0.4),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: MushafPalette.goldDark.withValues(alpha: 0.4)),
       ),
@@ -359,7 +408,7 @@ class _StatTile extends StatelessWidget {
         children: <Widget>[
           FittedBox(fit: BoxFit.scaleDown, child: Text(stat.value, maxLines: 1, style: const TextStyle(fontFamily: 'Amiri', fontSize: 21, height: 1.2, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep))),
           const SizedBox(height: 2),
-          FittedBox(fit: BoxFit.scaleDown, child: Text(stat.label, maxLines: 1, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 11.5, color: MushafPalette.mutedInk))),
+          FittedBox(fit: BoxFit.scaleDown, child: Text(stat.label, maxLines: 1, style: TextStyle(fontFamily: 'Tajawal', fontSize: 11.5, color: MushafPalette.mutedInk))),
         ],
       ),
     );
@@ -378,14 +427,14 @@ class _Panel extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
       decoration: BoxDecoration(
-        color: MushafPalette.white.withValues(alpha: 0.3),
+        color: MushafPalette.paperCard.withValues(alpha: 0.3),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: MushafPalette.goldDark.withValues(alpha: 0.35)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(title, style: const TextStyle(fontFamily: 'Amiri', fontSize: 19, fontWeight: FontWeight.w700, color: MushafPalette.rubric)),
+          Text(title, style: TextStyle(fontFamily: 'Amiri', fontSize: 19, fontWeight: FontWeight.w700, color: MushafPalette.rubric)),
           const SizedBox(height: 8),
           child,
         ],

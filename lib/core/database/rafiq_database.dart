@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:path/path.dart' as p;
@@ -11,6 +12,35 @@ import '../tajweed/phonetic_script_builder.dart';
 import '../tajweed/tajweed_analyzer.dart';
 import '../tajweed/tajweed_rule.dart';
 import 'models.dart';
+
+/// The word rows (text shown, phonemes, tajweed rules) of some ayat: pure Dart, no database, so it runs in a BACKGROUND isolate.
+/// [ayahs] = [[ayah id, ayah text], ...]. Analysing all the words of a long surah (6 000 for Al-Baqara) used to run on the UI thread
+/// the first time a surah was opened: the app froze for that long (and again whenever a recitation moved to another surah).
+List<Map<String, Object?>> buildWordRows(List<List<Object?>> ayahs) {
+  final List<Map<String, Object?>> rows = <Map<String, Object?>>[];
+  for (final List<Object?> a in ayahs) {
+    final int ayahId = a[0]! as int;
+    final List<String> words = splitAyahWords(a[1]! as String);
+    final List<String> shown = madinahWords(words); // what is drawn; the analysis below uses the original text
+    for (int w = 0; w < words.length; w++) {
+      final bool isLast = w == words.length - 1;
+      final ArabicLetter? nextFirst = isLast ? null : firstSoundLetter(words[w + 1]);
+      final List<TajweedRule> rules = analyzeTajweedRules(
+        letters: parseArabicWord(words[w]),
+        isAyahEnd: isLast,
+        nextFirst: nextFirst,
+      );
+      rows.add(<String, Object?>{
+        'ayah_id': ayahId,
+        'position': w,
+        'text': shown[w],
+        'phonemes': buildPhoneticScript(words[w], atWaqf: isLast),
+        'rules': rules.map((TajweedRule r) => r.code).join(','),
+      });
+    }
+  }
+  return rows;
+}
 
 /// Mastery value (0-100) from which an ayah counts as mastered.
 const int kMasteredThreshold = 80;
@@ -46,6 +76,7 @@ class RafiqDatabase {
   }
 
   Future<void> close() async {
+    _closing = true;
     final Database? db = _db;
     _db = null;
     if (db != null) {
@@ -141,7 +172,31 @@ CREATE TABLE tajweed_mistakes (
 
   /// Words (phonemes + tajweed rules) of one surah are built the first time it is opened for recitation: seeding
   /// all 77 000 words of the Quran at install would freeze a weak phone for many seconds.
-  Future<void> _ensureWords(Database db, int surahId) async {
+  Future<void> _ensureWords(Database db, int surahId) {
+    // one build per surah at a time (the background warm-up and a recitation may ask for the same surah together)
+    return _building[surahId] ??= _buildWords(db, surahId).whenComplete(() => _building.remove(surahId));
+  }
+
+  final Map<int, Future<void>> _building = <int, Future<void>>{};
+  bool _closing = false;
+
+  /// Builds, in the background, the words of every surah that has none yet (one at a time, with pauses): a recitation that moves to
+  /// another surah then finds its words ready instead of waiting for them.
+  Future<void> warmAllWords() async {
+    for (int s = 1; s <= 114; s++) {
+      if (_closing) {
+        return;
+      }
+      try {
+        await _ensureWords(_requireDb(), s);
+      } catch (_) {
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+  }
+
+  Future<void> _buildWords(Database db, int surahId) async {
     final List<Map<String, Object?>> have = await db.rawQuery(
       'SELECT COUNT(*) AS n FROM words w JOIN ayahs a ON a.id = w.ayah_id WHERE a.surah_id = ?',
       <Object?>[surahId],
@@ -155,27 +210,13 @@ CREATE TABLE tajweed_mistakes (
       whereArgs: <Object?>[surahId],
       orderBy: 'ayah_number ASC',
     );
+    final List<List<Object?>> input = <List<Object?>>[
+      for (final Map<String, Object?> row in ayahRows) <Object?>[row['id'], row['text']],
+    ];
+    final List<Map<String, Object?>> rows = await Isolate.run(() => buildWordRows(input));
     final Batch batch = db.batch();
-    for (final Map<String, Object?> row in ayahRows) {
-      final int ayahId = row['id'] as int;
-      final List<String> words = splitAyahWords(row['text'] as String);
-      final List<String> shown = madinahWords(words); // what is drawn; the analysis below uses the original text
-      for (int w = 0; w < words.length; w++) {
-        final bool isLast = w == words.length - 1;
-        final ArabicLetter? nextFirst = isLast ? null : firstSoundLetter(words[w + 1]);
-        final List<TajweedRule> rules = analyzeTajweedRules(
-          letters: parseArabicWord(words[w]),
-          isAyahEnd: isLast,
-          nextFirst: nextFirst,
-        );
-        batch.insert('words', <String, Object?>{
-          'ayah_id': ayahId,
-          'position': w,
-          'text': shown[w],
-          'phonemes': buildPhoneticScript(words[w], atWaqf: isLast),
-          'rules': rules.map((TajweedRule r) => r.code).join(','),
-        });
-      }
+    for (final Map<String, Object?> row in rows) {
+      batch.insert('words', row);
     }
     await batch.commit(noResult: true);
   }

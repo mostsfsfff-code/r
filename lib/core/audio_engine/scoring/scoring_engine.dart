@@ -39,7 +39,6 @@ class ScoringCalibration {
     this.vowelSub = const <double>[-14.5, -13.0],
     this.vowelDel = const <double>[-28.0, -17.9],
     this.consonantSub = const <double>[-11.0, -4.7],
-    this.consonantSubFast = const <double>[-8.0, -8.0],
     this.noGopSentinel = 99.0,
     this.maddBeatsError = 2,
     this.maddBeatsDoubt = 1,
@@ -63,7 +62,6 @@ class ScoringCalibration {
       vowelSub: pair('vowel_sub', d.vowelSub),
       vowelDel: pair('vowel_del', d.vowelDel),
       consonantSub: pair('consonant_sub', d.consonantSub),
-      consonantSubFast: pair('consonant_sub_fast', d.consonantSubFast),
     );
   }
 
@@ -76,9 +74,6 @@ class ScoringCalibration {
   final List<double> vowelDel;
   final List<double> consonantSub;
 
-  /// Hadr (50 fps head) letters: measured on the owner's hadr recordings with one reference letter swapped for a confusable one
-  /// (audio unchanged): -11 caught 85.3% of swaps, -8 catches 91.8% with 0 false alarms on all certified-correct clips (both heads; -6 gave 1 false alarm on 111:1 "كسب" read س≈ش).
-  final List<double> consonantSubFast;
   final double noGopSentinel;
   final int maddBeatsError;
   final int maddBeatsDoubt;
@@ -137,6 +132,16 @@ class TokenEvidence {
   String? eventAlt;
   double? eventMargin;
   double? eventRatio;
+
+  /// For the developer / the "why this verdict?" sheet (they never change a verdict): the thresholds the GOP was compared with
+  /// ([hard] = a certain error below it, [soft] = a doubt below it), and the tajweed event that was TESTED on this token even when it
+  /// passed ([diagKind], its margin and thresholds).
+  double? hard;
+  double? soft;
+  String? diagKind;
+  double? diagMargin;
+  double? diagHard;
+  double? diagSoft;
 }
 
 class WordJudgement {
@@ -374,10 +379,9 @@ AyahJudgement judgeAyah(
   bool tajweed = true,
   bool decisive = false,
   double tempo = 1.0,
-  bool fast = false,
 }) {
   // decisive: no doubt tier (a doubt token is resolved to ok by resolveDoubts; only certain errors colour a word). ayahEnd: the last word of `words` ends the ayah (false for the live prefix of an unfinished ayah). continues: the reciter went on
-  // into the next ayah (wasl). tajweed: false = letters and harakat only (the user's checkbox). Mirrors judge_ayah in scoring.py.
+  // into the next ayah (wasl). tajweed: false = the RULES of tajweed are not judged (madd lengths, ghunna, ikhfa / idgham / iqlab, qalqala); every letter, every harakah, the written shadda, a vowel on a sukun letter, a vanished madd letter, the final vowel and repeated words stay judged (the user's checkbox). Mirrors judge_ayah in scoring.py.
   if (ayahEnd && continues && words.isNotEmpty) {
     words = continueForm(words);
   }
@@ -464,7 +468,7 @@ AyahJudgement judgeAyah(
       for (final int s in sibs) {
         rec.mass[kQpsVocab[s]] = lseColumn(lp, v, lo, hi, s);
       }
-      List<double> tau = cls == 'vowel' ? cal.vowelSub : (fast ? cal.consonantSubFast : cal.consonantSub);
+      List<double> tau = cls == 'vowel' ? cal.vowelSub : cal.consonantSub;
       if (cls == 'vowel' && rec.alt == '∅') {
         tau = cal.vowelDel;
       }
@@ -472,6 +476,9 @@ AyahJudgement judgeAyah(
       final double soft = tau[1] + shift.soft;
       final bool disagree = rec.free != 'match';
       final bool geminateTail = p > 0 && exp[p - 1] == exp[p];
+      rec
+        ..hard = hard
+        ..soft = soft;
       if (geminateTail) {
         rec
           ..gop = null
@@ -488,31 +495,23 @@ AyahJudgement judgeAyah(
     toks.add(rec);
   }
 
-  final double speechSec = (spans.last[1] - spans.first[0]) / (fast ? 50.0 : 25.0) / (tempo < 1e-6 ? 1e-6 : tempo);
+  final double speechSec = (spans.last[1] - spans.first[0]) / 25.0 / (tempo < 1e-6 ? 1e-6 : tempo);
   final double rate = speechSec > 0 ? exp.length / speechSec : double.infinity; // sounds/s of REAL speech
-  if (fast) {
-    // Hadr mode: `logits` is the 50 fps head. Vowels / nasals / madd are not judged (they dissolve acoustically at that speed).
-    for (final TokenEvidence t in toks) {
-      if (t.cls != 'consonant') {
-        t.tier = Tier.ok;
-      }
-    }
-  }
-  if (tajweed && !fast) {
-    _tajweedEvents(lpC, frames, exp, spans, ivs, toks, shift, lp50v, frames50, rate);
-    if (ayahEnd) {
-      if (continues) {
-        _waslVowel(lpV, frames, exp, words.last.uthmani, toks);
-      } else {
-        _waqfVowel(lpV, frames, exp, dec.tokens, align.insertions, toks);
-      }
+  // tajweed=false drops only the RULES; the shadda that is WRITTEN is tashkeel, so its words are judged anyway.
+  final Set<int> writtenShadda = <int>{
+    for (int i = 0; i < words.length; i++)
+      if (words[i].uthmani.contains('\u0651')) i,
+  };
+  _tajweedEvents(lpC, frames, exp, spans, ivs, toks, shift, lp50v, frames50, rate, rules: tajweed, writtenShadda: writtenShadda);
+  if (ayahEnd) {
+    if (continues) {
+      _waslVowel(lpV, frames, exp, words.last.uthmani, toks);
+    } else {
+      _waqfVowel(lpV, frames, exp, dec.tokens, align.insertions, toks);
     }
   }
 
   _repeatedWords(exp, wmap, dec.tokens, toks);
-  if (fast && rate <= _missingMaxRate) {
-    _missingWords(wmap, toks);
-  }
   if (decisive) {
     resolveDoubts(toks);
   }
@@ -895,40 +894,17 @@ void _repeatedWords(List<int> exp, List<int> wmap, List<int> dec, List<TokenEvid
   }
 }
 
-const int _missingMinCons = 2;
-const double _missingFraction = 0.75;
-const double _missingMaxRate = 20.0; // real sounds/s above which dropped letters are normal (mushaf al-hadr 28-38)
-
-/// Hadr mode: most of a word's letters are absent from the decode = the reciter skipped the word. Mirrors _missing_words in scoring.py.
-void _missingWords(List<int> wmap, List<TokenEvidence> toks) {
-  if (wmap.isEmpty) {
-    return;
-  }
-  final int nw = wmap.last + 1;
-  for (int w = 0; w < nw; w++) {
-    final List<TokenEvidence> ts = <TokenEvidence>[
-      for (final TokenEvidence t in toks)
-        if (t.word == w && t.cls == 'consonant' && t.gop != null) t,
-    ];
-    if (ts.length < _missingMinCons) {
-      continue;
-    }
-    final List<TokenEvidence> gone = <TokenEvidence>[for (final TokenEvidence t in ts) if (t.free == 'del') t];
-    if (gone.length >= _missingMinCons && gone.length / ts.length >= _missingFraction) {
-      gone.first.eventKind = 'word_missing';
-      _raise(gone.first, Tier.error);
-    }
-  }
-}
-
 void _raise(TokenEvidence rec, Tier t) {
   if (t.index > rec.tier.index) {
     rec.tier = t;
   }
 }
 
+/// [rules] = false keeps only what is tashkeel / letters: a vowel on a sukun letter, a madd letter that vanished completely, and the
+/// doubling of a letter that carries a WRITTEN shadda ([writtenShadda] = the words that have one). The madd lengths, ghunna,
+/// ikhfa / idgham / iqlab and qalqala are skipped. Mirrors _tajweed_events in scoring.py.
 void _tajweedEvents(Float64List lp, int frames, List<int> exp, List<List<int>> spans, Map<int, List<int>> ivs,
-    List<TokenEvidence> toks, _LevelShift shift, Float64List? lp50, int frames50, [double rate = 0.0]) {
+    List<TokenEvidence> toks, _LevelShift shift, Float64List? lp50, int frames50, [double rate = 0.0, bool rules = true, Set<int> writtenShadda = const <int>{}]) {
   const int v50 = kQpsClasses;
   final List<(int, int)>? em50 = lp50 == null ? null : _emissions50(lp50, frames50);
   final List<(int, int)> runs = <(int, int)>[];
@@ -989,6 +965,9 @@ void _tajweedEvents(Float64List lp, int frames, List<int> exp, List<List<int>> s
         }
         continue;
       }
+      if (!rules) {
+        continue; // only the length of the madd is a rule
+      }
       int gap = 999;
       for (final (int, int) e in em50) {
         if (e.$1 > mine.last) {
@@ -1007,7 +986,7 @@ void _tajweedEvents(Float64List lp, int frames, List<int> exp, List<List<int>> s
       continue;
     }
     if (kind == 'madd') {
-      if (tempo == null || q + 1 >= exp.length) {
+      if (!rules || tempo == null || q + 1 >= exp.length) {
         continue;
       }
       final int d = spans[q + 1][0] - spans[p][0];
@@ -1037,7 +1016,7 @@ void _tajweedEvents(Float64List lp, int frames, List<int> exp, List<List<int>> s
       }
       _raise(rec, t);
     }
-    if (lp50 != null && _presenceKinds.containsKey(kQpsVocab[exp[p]])) {
+    if (rules && lp50 != null && _presenceKinds.containsKey(kQpsVocab[exp[p]])) {
       final String sym = kQpsVocab[exp[p]];
       final int a = spans[p][0] * 2 - 6 < 0 ? 0 : spans[p][0] * 2 - 6;
       final int b = 2 * spans[q][1] + 6 > frames50 - 1 ? frames50 - 1 : 2 * spans[q][1] + 6;
@@ -1059,7 +1038,7 @@ void _tajweedEvents(Float64List lp, int frames, List<int> exp, List<List<int>> s
       if (sym == 'ڇ' || sym == '۾') continue; // presence replaces the margin test for these two sounds
     }
     final List<double?>? tau = _eventTau[kind];
-    if (tau != null) {
+    if (tau != null && (rules || ((kind == 'shadda_idgham' || kind == 'ghunna_shadda') && writtenShadda.contains(rec.word)))) {
       final (double, String?) m = _eventMargin(lp, frames, exp, spans, p, q, _eventAlts(exp, p, q, kind));
       Tier t = Tier.ok;
       if (tau[0] != null && m.$1 < tau[0]! + shift.hard) {
@@ -1067,6 +1046,11 @@ void _tajweedEvents(Float64List lp, int frames, List<int> exp, List<List<int>> s
       } else if (m.$1 < tau[1]! + shift.soft) {
         t = Tier.doubt;
       }
+      rec
+        ..diagKind = kind
+        ..diagMargin = m.$1
+        ..diagHard = tau[0] == null ? null : tau[0]! + shift.hard
+        ..diagSoft = tau[1]! + shift.soft;
       if (t.index > Tier.ok.index && t.index >= rec.tier.index) {
         rec
           ..eventKind = kind

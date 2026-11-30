@@ -46,7 +46,7 @@ class DartMirror(unittest.TestCase):
         self.assertEqual(S.PRESENCE_ERROR, 0.03); self.assertEqual(S.PRESENCE_DOUBT, 0.45); self.assertEqual(S.MADD_PAUSE_GAP, 24)
 
     def test_engine_feeds_the_judge(self):
-        for needle in ("lastDiag", "_diagLines(", "stitched50", "lp50Logits", "lp50: useFast ? null", "final int lead50 = 2 * _leadOut;", "min(2 * p.to - 2 * f0, last50Frames)"):
+        for needle in ("lastDiag", "_diagLines(", "stitched50", "lp50Logits", "lp50: lp50Logits == null ? null", "final int lead50 = 2 * _leadOut;", "min(2 * p.to - 2 * f0, last50Frames)"):
             self.assertIn(needle.replace("min(", "math.min(") if needle.startswith("min(") else needle, ENGINE, needle)
 
 

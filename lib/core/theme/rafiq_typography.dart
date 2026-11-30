@@ -11,14 +11,14 @@ class RafiqText {
   static const String headingFamily = 'Amiri';
   static const String uiFamily = 'Tajawal';
 
-  static const TextStyle quran = TextStyle(
+  static TextStyle get quran => TextStyle(
     fontFamily: quranFamily,
     fontSize: 30,
     height: 1.95,
     color: RafiqColors.textPrimary,
   );
 
-  static const TextStyle display = TextStyle(
+  static TextStyle get display => TextStyle(
     fontFamily: headingFamily,
     fontWeight: FontWeight.w700,
     fontSize: 30,
@@ -26,7 +26,7 @@ class RafiqText {
     color: RafiqColors.goldHeadingSolid,
   );
 
-  static const TextStyle surahTitle = TextStyle(
+  static TextStyle get surahTitle => TextStyle(
     fontFamily: headingFamily,
     fontWeight: FontWeight.w700,
     fontSize: 20,
@@ -34,7 +34,7 @@ class RafiqText {
     color: RafiqColors.textPrimary,
   );
 
-  static const TextStyle body = TextStyle(
+  static TextStyle get body => TextStyle(
     fontFamily: uiFamily,
     fontWeight: FontWeight.w500,
     fontSize: 15.5,
@@ -42,7 +42,7 @@ class RafiqText {
     color: RafiqColors.textPrimary,
   );
 
-  static const TextStyle secondary = TextStyle(
+  static TextStyle get secondary => TextStyle(
     fontFamily: uiFamily,
     fontWeight: FontWeight.w500,
     fontSize: 15,
@@ -50,7 +50,7 @@ class RafiqText {
     color: RafiqColors.textSecondary,
   );
 
-  static const TextStyle caption = TextStyle(
+  static TextStyle get caption => TextStyle(
     fontFamily: uiFamily,
     fontWeight: FontWeight.w500,
     fontSize: 13,
@@ -66,7 +66,7 @@ class RafiqText {
     color: RafiqColors.onGoldText,
   );
 
-  static const TextStyle mono = TextStyle(
+  static TextStyle get mono => TextStyle(
     fontFamily: 'monospace',
     fontSize: 12,
     height: 1.5,

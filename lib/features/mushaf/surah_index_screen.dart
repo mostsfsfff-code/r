@@ -8,6 +8,7 @@ import '../../core/profile/last_read.dart';
 import '../../core/tajweed/arabic_text.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/mushaf_ornaments.dart';
+import '../../core/theme/dark_mode.dart';
 import '../../core/theme/mushaf_palette.dart';
 import '../memorize_engine/widgets/accuracy_sheet.dart';
 import '../memorize_engine/widgets/mushaf_chrome.dart';
@@ -45,7 +46,7 @@ class SurahIndexScreen extends ConsumerWidget {
             surahName: 'المصحف الشريف',
             bannerPrefix: '',
             subtitle: 'مصحف المدينة • ٦٠٤ صفحة • ١١٤ سورة',
-            actions: <Widget>[MushafHeaderAction(icon: Icons.school_rounded, tooltip: 'هيا نحفظ معاً', onPressed: () => openMemorizeSetup(context)), MushafHeaderAction(icon: Icons.fact_check_outlined, tooltip: 'سجل أخطائي', onPressed: () => openMistakeLog(context)), MushafHeaderAction(icon: Icons.verified_outlined, tooltip: 'عن دقة التصحيح', onPressed: () => showAccuracySheet(context))],
+            actions: <Widget>[MushafHeaderAction(icon: Icons.school_rounded, tooltip: 'هيا نحفظ معاً', onPressed: () => openMemorizeSetup(context)), MushafHeaderAction(icon: Icons.fact_check_outlined, tooltip: 'سجل أخطائي', onPressed: () => openMistakeLog(context)), MushafHeaderAction(icon: Icons.verified_outlined, tooltip: 'عن دقة التصحيح', onPressed: () => showAccuracySheet(context)), MushafHeaderAction(icon: AppDarkMode.isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded, tooltip: AppDarkMode.isDark ? 'الوضع النهاري' : 'الوضع الليلي', onPressed: AppDarkMode.toggle)],
           ),
           Expanded(
             child: MushafPaper(

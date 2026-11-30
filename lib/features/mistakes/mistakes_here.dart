@@ -38,10 +38,10 @@ Future<void> showMistakesHere(BuildContext context, WidgetRef ref, {required Set
               Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(color: MushafPalette.goldDark.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(4)))),
               const SizedBox(height: 12),
               const Text('أخطائي هنا', style: TextStyle(fontFamily: 'Amiri', fontSize: 25, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
-              Text(title, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, color: MushafPalette.mutedInk)),
+              Text(title, style: TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, color: MushafPalette.mutedInk)),
               const SizedBox(height: 10),
               if (here.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.symmetric(vertical: 28),
                   child: Center(
                     child: Column(
@@ -57,7 +57,7 @@ Future<void> showMistakesHere(BuildContext context, WidgetRef ref, {required Set
                   ),
                 )
               else ...<Widget>[
-                Text('${toArabicDigits(here.length)} موضعًا سبق الخطأ فيه', style: const TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, fontWeight: FontWeight.w700, color: MushafPalette.ink)),
+                Text('${toArabicDigits(here.length)} موضعًا سبق الخطأ فيه', style: TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, fontWeight: FontWeight.w700, color: MushafPalette.ink)),
                 Flexible(
                   child: ListView(
                     shrinkWrap: true,

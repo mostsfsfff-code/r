@@ -163,6 +163,26 @@ class WordChip extends StatelessWidget {
   }
 }
 
+/// Builds [builder] again ONLY when [stamp] changes. The recitation screens listen to the session controller, which reports every
+/// partial verdict; without this every report re-laid out all the words of every visible page (some 150 words each), which is what
+/// made page turns stutter while reciting. The stamp is a hash of everything the page really shows (word states, current word...).
+class StampedChild extends StatelessWidget {
+  const StampedChild({super.key, required this.stamp, required this.builder});
+
+  final int stamp;
+  final WidgetBuilder builder;
+
+  // Flutter keeps the existing element (and skips its build) when the new widget is == to the old one.
+  @override
+  bool operator ==(Object other) => other is StampedChild && other.stamp == stamp;
+
+  @override
+  int get hashCode => stamp;
+
+  @override
+  Widget build(BuildContext context) => builder(context);
+}
+
 /// A hidden word (recitation test / memorization): a rounded LINE as wide as the word, sitting on the text baseline, so the reader sees
 /// how many words there are and how long each one is, not a row of dots.
 class _HiddenWordLine extends StatelessWidget {

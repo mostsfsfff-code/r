@@ -40,8 +40,9 @@ class LiveScheduling(unittest.TestCase):
             p = int(re.search(rf"^{py}\s*=\s*(\d+)", ref, re.M).group(1))
             self.assertEqual(d, p, dart)
         self.assertIn("inferWindow()", ENGINE)
-        live = ENGINE[ENGINE.index("final ({Float64List logits, int frames})? r = verify"):]
-        self.assertIn("verify ? inferFull() : inferWindow()", ENGINE)
+        live = ENGINE[ENGINE.index("final ({Float64List logits, int frames})? r = (verify || locating)"):]
+        # the live pass stays on the 4 s window; only the verify pass and the short "where is the reader?" search read all the audio
+        self.assertIn("(verify || locating) ? inferFull() : inferWindow()", ENGINE)
         self.assertNotIn("inferFull();\n    if (verify)", live)
 
     def test_quick_path_may_only_say_ok(self):

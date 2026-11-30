@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -10,10 +11,11 @@ import '../../core/audio_engine/sfx_service.dart';
 import '../../core/audio_engine/scoring/scoring_engine.dart';
 import '../../core/database/models.dart';
 import '../../core/database/rafiq_database.dart';
-import '../../core/profile/hadr_setting.dart';
 import '../../core/profile/sfx_setting.dart';
 import '../../core/profile/tajweed_setting.dart';
 import '../../core/tajweed/mistake_kinds.dart';
+import '../../core/util/wav.dart';
+import '../feedback/feedback_models.dart';
 import 'issue_builder.dart';
 import 'word_issue.dart';
 
@@ -22,21 +24,51 @@ import 'word_issue.dart';
 enum WordStatus { pending, correct, warning, uncertain, incorrect, tajweed }
 
 /// Everything the UI shows for ONE ayah (the whole surah is displayed at once, so every ayah keeps its own state).
+/// A running recitation handed from one screen (surah) to the next, without the microphone ever stopping: the recording that is
+/// still going, the audio already heard, and the place where the reader was found.
+class RecitationHandoff {
+  RecitationHandoff({required this.capture, required this.chunks, required this.ayah, required this.word});
+
+  final AudioCaptureService capture;
+
+  /// Everything heard since the recording began; more chunks are added here until the next controller takes over.
+  final List<Float32List> chunks;
+  final int ayah;
+  final int word;
+
+  void add(Float32List samples, double level) => chunks.add(samples);
+}
+
 class AyahProgress {
   AyahProgress(int n)
       : statuses = List<WordStatus>.filled(n, WordStatus.pending),
         shakeTokens = List<int>.filled(n, 0),
+        diag = List<List<TokenDiag>>.filled(n, const <TokenDiag>[]),
         lastTier = List<Tier?>.filled(n, null),
         streak = List<int>.filled(n, 0),
+        vTier = List<Tier?>.filled(n, null),
+        vStreak = List<int>.filled(n, 0),
         verified = List<bool>.filled(n, false),
         quickOk = List<WordVerdict?>.filled(n, null),
         notes = List<List<EvidenceNote>>.generate(n, (int _) => <EvidenceNote>[]);
 
   final List<WordStatus> statuses;
   final List<int> shakeTokens;
+
+  /// Every token of every word with its evidence (the last verdict that judged the word): for the "why?" sheet and the objections.
+  final List<List<TokenDiag>> diag;
+
+  /// What the model heard for the whole ayah (free decode), what was expected, and the engine state at the last verdict.
+  String decoded = '';
+  String expected = '';
+  Map<String, Object?> perf = const <String, Object?>{};
   final Map<int, List<WordIssue>> issues = <int, List<WordIssue>>{};
   final List<Tier?> lastTier;
   final List<int> streak;
+
+  /// The tier of the last FULL-CONTEXT verdict of each word and how many such verdicts in a row agreed (colour hysteresis).
+  final List<Tier?> vTier;
+  final List<int> vStreak;
 
   /// Words already decided by a full-context pass: a later quick (live) verdict can no longer change them.
   final List<bool> verified;
@@ -69,15 +101,14 @@ class RecitationSessionController extends ChangeNotifier {
     required this.engineAvailable,
     int startAyahIndex = 0,
     this.autoLocate = false,
+    RecitationHandoff? handoff,
   }) {
     _verdictSub = engine.verdicts.listen(_onVerdict);
     _locateSub = engine.locates.listen(_onLocate);
     _prepareAyah(startAyahIndex);
-    HadrSetting.load().then((bool v) {
-      _hadr = v;
-      engine.hadrEnabled = v;
-      notifyListeners();
-    });
+    if (handoff != null) {
+      unawaited(_adopt(handoff));
+    }
     SfxSetting.load().then((bool v) {
       SfxService.enabled = v;
       _sfx = v;
@@ -89,19 +120,6 @@ class RecitationSessionController extends ChangeNotifier {
       engine.tajweedEnabled = v;
       notifyListeners();
     });
-  }
-
-  /// The user's checkbox "حدر": ticked = fast-recitation model path (letters and whole words only); unticked = normal. Off by default.
-  bool _hadr = false;
-  bool get hadrEnabled => _hadr;
-  void setHadrEnabled(bool v) {
-    if (v == _hadr) {
-      return;
-    }
-    _hadr = v;
-    engine.hadrEnabled = v;
-    HadrSetting.save(v);
-    notifyListeners();
   }
 
   /// The user's switch "أصوات التطبيق": microphone and error sounds. On by default.
@@ -169,6 +187,8 @@ class RecitationSessionController extends ChangeNotifier {
   set ayahComplete(bool v) => _cur.complete = v;
   List<Tier?> get _lastTier => _cur.lastTier;
   List<int> get _streak => _cur.streak;
+  List<Tier?> get _vTier => _cur.vTier;
+  List<int> get _vStreak => _cur.vStreak;
   List<bool> get _verified => _cur.verified;
   int get _lastWordIdx => _cur.lastWordIdx;
   set _lastWordIdx(int v) => _cur.lastWordIdx = v;
@@ -210,6 +230,9 @@ class RecitationSessionController extends ChangeNotifier {
   String? liveHint;
   final List<double> levels = <double>[];
 
+  /// Ticks with every microphone chunk (the waveform repaints on it); [notifyListeners] is NOT called for a level.
+  final ValueNotifier<int> levelTick = ValueNotifier<int>(0);
+
   /// Perf of the last session (inference time, real-time factor, verdict lag), for the About sheet.
   Map<String, Object?> lastPerf = const <String, Object?>{};
 
@@ -219,8 +242,17 @@ class RecitationSessionController extends ChangeNotifier {
   StreamSubscription<EngineVerdict>? _verdictSub;
   StreamSubscription<LocateResult>? _locateSub;
 
-  /// A locating session is running: audio is collected until the engine says where in the surah the reader is.
+  /// A locating session is running: audio is collected until the engine says where in the Quran the reader is.
   bool _locating = false;
+
+  /// Set by the screen: called when the reader is found in ANOTHER surah (the screen opens that surah and calls [release]).
+  void Function(LocateResult found)? onSwitchSurah;
+
+  /// The reader was found in another surah: the microphone keeps running and its audio is only stored until the handoff.
+  bool _switching = false;
+
+  /// The recording now belongs to another controller: this one must not stop or dispose it.
+  bool _released = false;
   int _sid = 0;
   bool _disposed = false;
   bool _finishing = false;
@@ -287,7 +319,22 @@ class RecitationSessionController extends ChangeNotifier {
       _tail.clear();
       _tailSamples = 0;
       _resetSession();
-      await capture.start((Float32List samples, double level) {
+      await capture.start(_onChunk);
+      listening = true;
+    } catch (e) {
+      errorMessage = 'تعذّر بدء الاستماع. تأكد من إذن الميكروفون ثم أعد المحاولة.';
+    } finally {
+      busy = false;
+      _notify();
+    }
+  }
+
+  /// One chunk of microphone sound.
+  void _onChunk(Float32List samples, double level) {
+        if (_switching) {
+          _sessChunks.add(samples);
+          return;
+        }
         if (_sid == 0 || _finishing) {
           return;
         }
@@ -305,15 +352,57 @@ class RecitationSessionController extends ChangeNotifier {
           levels.removeAt(0);
         }
         _checkQuiet(level);
-        _notify();
-      });
-      listening = true;
-    } catch (e) {
-      errorMessage = 'تعذّر بدء الاستماع. تأكد من إذن الميكروفون ثم أعد المحاولة.';
-    } finally {
-      busy = false;
-      _notify();
+        // Only the waveform listens to the microphone level. Notifying the whole screen here (10-20 times a second) re-laid out
+        // every visible mushaf page again and again: that was the stutter of the page turns while listening.
+        if (!_disposed) {
+          levelTick.value++;
+        }
+  }
+
+  /// Takes over a recording that was running on another screen: the same microphone, the audio already heard, and the place found.
+  Future<void> _adopt(RecitationHandoff h) async {
+    _prepareAyah(h.ayah);
+    _cur.firstWord = h.word;
+    _cur.currentWord = h.word;
+    _locating = false;
+    _sid = engine.beginSession(surah.id, currentAyah.number, level, startWord: h.word);
+    levels.clear();
+    _tail.clear();
+    _tailSamples = 0;
+    _resetSession();
+    final List<Float32List> heard = List<Float32List>.of(h.chunks);
+    h.chunks.clear();
+    for (final Float32List chunk in heard) {
+      _onChunk(chunk, 1.0);
     }
+    // from now on the microphone speaks to THIS controller; whatever arrived meanwhile is replayed first, in order
+    capture.redirect(_onChunk);
+    for (final Float32List chunk in h.chunks) {
+      _onChunk(chunk, 1.0);
+    }
+    h.chunks.clear();
+    levels.clear(); // the replay filled the waveform with made-up levels
+    listening = true;
+    busy = false;
+    _notify();
+  }
+
+  /// The screen has opened the other surah: gives the running recording (and what it heard) to the new screen's controller.
+  RecitationHandoff release(LocateResult found) {
+    final RecitationHandoff h = RecitationHandoff(capture: capture, chunks: List<Float32List>.of(_sessChunks), ayah: found.ayah, word: found.word);
+    capture.redirect(h.add);
+    _released = true;
+    _switching = false;
+    listening = false;
+    return h;
+  }
+
+  /// Opening the other surah failed: carry on in this surah, from where the audio began.
+  void switchFailed() {
+    _switching = false;
+    _locating = false;
+    errorMessage = 'تعذّر الانتقال إلى السورة الأخرى. أعد المحاولة.';
+    _notify();
   }
 
   void _checkQuiet(double level) {
@@ -345,6 +434,7 @@ class RecitationSessionController extends ChangeNotifier {
       await capture.stop();
     } catch (_) {}
     listening = false;
+    _stashAudio();
     unawaited(SfxService.play(Sfx.micOff));
     if (_locating) {
       // Stopped before the position was found: nothing to judge.
@@ -384,9 +474,23 @@ class RecitationSessionController extends ChangeNotifier {
       return;
     }
     _locating = false;
+    if (r.found && r.surah != surah.id) {
+      final void Function(LocateResult found)? go = onSwitchSurah;
+      if (go != null) {
+        // The reader is in ANOTHER surah: the microphone keeps running, the screen opens that surah and takes the recording over.
+        final int oldSid = _sid;
+        _sid = 0;
+        engine.cancel(oldSid);
+        _switching = true;
+        liveHint = 'وجدتُك في سورة أخرى، جارٍ الانتقال إليها…';
+        _notify();
+        go(r);
+        return;
+      }
+    }
     int ai = ayahIndex;
     int word = 0;
-    if (r.found && r.ayah >= 1 && r.ayah <= ayahs.length) {
+    if (r.found && r.surah == surah.id && r.ayah >= 1 && r.ayah <= ayahs.length) {
       ai = r.ayah - 1;
       word = r.word.clamp(0, ayahs[ai].words.length - 1).toInt();
       if (endAyahIndex != null && ai > endAyahIndex!) {
@@ -402,7 +506,7 @@ class RecitationSessionController extends ChangeNotifier {
     rangeComplete = false;
     _sid = engine.beginSession(surah.id, currentAyah.number, level, startWord: word);
     engine.cancel(oldSid);
-    _resetSession();
+    _resetSession(stash: false); // the locating audio is replayed below into the real session: it is not an ayah of its own
     for (final Float32List chunk in replay) {
       _sessChunks.add(chunk);
       _sessStarts.add(_sessSamples);
@@ -437,6 +541,13 @@ class RecitationSessionController extends ChangeNotifier {
     if (fromLive) {
       livePerf = v.perf;
     }
+    // the evidence of the ayah as a whole, kept for the "why?" sheet and the objection records
+    _cur.decoded = v.decoded;
+    final Object? expectedSounds = v.perf['expected'];
+    if (expectedSounds is String) {
+      _cur.expected = expectedSounds;
+    }
+    _cur.perf = v.perf;
     final double audioMs = (v.perf['audioMs'] as num?)?.toDouble() ?? 0;
     final double snr = (v.perf['snrDb'] as num?)?.toDouble() ?? 99;
     final bool anyReached = v.words.any((WordVerdict w) => w.reached);
@@ -475,11 +586,21 @@ class RecitationSessionController extends ChangeNotifier {
       }
       _streak[i] = _lastTier[i] == w.tier ? _streak[i] + 1 : 1;
       _lastTier[i] = w.tier;
-      // A word is coloured ONLY by a full-context decision (verified/final): never green first and re-judged later.
+      if (w.verified && !v.isFinal) {
+        _vStreak[i] = _vTier[i] == w.tier ? _vStreak[i] + 1 : 1; // consecutive FULL-CONTEXT verdicts that agree
+        _vTier[i] = w.tier;
+      }
+      // A word is coloured ONLY by a full-context decision (verified/final), and a colour that CHANGES (or a first red / yellow)
+      // needs two such verdicts in a row, with the reader already past the word: no red that turns green a moment later.
       // A quick "correct" is remembered silently (quickOk) so the hand-over to the next ayah does not wait.
-      if (v.isFinal || w.verified) {
+      if (v.isFinal) {
         _apply(i, w);
         _cur.quickOk[i] = null;
+      } else if (w.verified) {
+        if (_mayShow(i, w, reached)) {
+          _apply(i, w);
+          _cur.quickOk[i] = null;
+        }
       } else if (w.tier == Tier.ok && statuses[i] == WordStatus.pending) {
         _cur.quickOk[i] = w;
       }
@@ -507,7 +628,38 @@ class RecitationSessionController extends ChangeNotifier {
     _notify();
   }
 
+  /// Whether a full-context verdict for word [i] may CHANGE what the reader sees now. A verdict that only repeats the shown state
+  /// always passes (its notes are refreshed); the first colour of a word that is simply correct is shown at once; anything else
+  /// (a first red / yellow, a red that would turn green, a green that would turn red) must have been the verdict of two full-context
+  /// passes in a row, and for a red / yellow the reader must already be past the word (its following context is complete: an ikhfa, an
+  /// idgham or an alignment at the very edge of the audio is not judged reliably before that). The last word of the ayah has no word after it.
+  bool _mayShow(int i, WordVerdict w, int reached) {
+    final WordStatus shown = statuses[i];
+    final Tier t = w.tier!;
+    final bool same = switch (t) {
+      Tier.ok => shown == WordStatus.correct,
+      Tier.doubt => shown == WordStatus.uncertain,
+      Tier.error => shown == WordStatus.incorrect || shown == WordStatus.tajweed,
+    };
+    if (same) {
+      return true;
+    }
+    if (t == Tier.ok && shown == WordStatus.pending) {
+      return true;
+    }
+    if (_vStreak[i] < 2) {
+      return false;
+    }
+    if (t != Tier.ok && !(i < reached || i == targets.length - 1)) {
+      return false;
+    }
+    return true;
+  }
+
   void _apply(int i, WordVerdict w) {
+    if (w.diag.isNotEmpty) {
+      _cur.diag[i] = w.diag;
+    }
     final WordStatus next = switch (w.tier!) {
       Tier.ok => WordStatus.correct,
       Tier.doubt => WordStatus.uncertain,
@@ -557,11 +709,10 @@ class RecitationSessionController extends ChangeNotifier {
   /// All words of the current ayah have a verdict on screen and the last one was reached.
   bool _everyWordDecided() {
     final AyahProgress p = _cur;
-    // Hadr: a quick-window "correct" is NOT a decision. Handing over on it cancelled the full-context pass, so every word that sounded
-    // plausible in the short window was accepted for good (the "listens to anyone" bug). Wait for the verified verdict instead.
+    // A word the quick window found correct counts as decided only when its verified verdict is in or the reader has moved on.
     return p.lastWordIdx == p.statuses.length - 1 &&
         Iterable<int>.generate(p.statuses.length)
-            .every((int i) => i < p.firstWord || p.statuses[i] != WordStatus.pending || (!_hadr && p.quickOk[i] != null));
+            .every((int i) => i < p.firstWord || p.statuses[i] != WordStatus.pending || p.quickOk[i] != null);
   }
 
   /// Seamless hand-over: the reciter keeps speaking, the next ayah's session starts at once (no stop, no final pass).
@@ -606,7 +757,82 @@ class RecitationSessionController extends ChangeNotifier {
     errorMessage = null;
   }
 
-  void _resetSession() {
+  // ---- the recording of each ayah, kept so a word can be objected to after the reader has moved on ---------------------------
+
+  final Map<int, Int16List> _ayahAudio = <int, Int16List>{};
+  int _sessAyahIndex = -1;
+  int _ayahAudioBytes = 0;
+  static const int _ayahAudioLimit = 24 * 1024 * 1024;
+
+  /// Keeps the audio of the session that is ending, under the ayah it belongs to (16-bit, about 32 KB per second, at most ~12 minutes in all).
+  void _stashAudio() {
+    if (_sessChunks.isEmpty || _sessAyahIndex < 0) {
+      return;
+    }
+    final Int16List pcm = floatChunksToPcm16(_sessChunks);
+    final Int16List? old = _ayahAudio.remove(_sessAyahIndex);
+    if (old != null) {
+      _ayahAudioBytes -= old.lengthInBytes;
+    }
+    _ayahAudio[_sessAyahIndex] = pcm;
+    _ayahAudioBytes += pcm.lengthInBytes;
+    while (_ayahAudioBytes > _ayahAudioLimit && _ayahAudio.length > 1) {
+      final int oldest = _ayahAudio.keys.first;
+      if (oldest == _sessAyahIndex) {
+        break;
+      }
+      _ayahAudioBytes -= _ayahAudio.remove(oldest)!.lengthInBytes;
+    }
+  }
+
+  /// The recording of an ayah of this session (16 kHz mono 16-bit), or null when it was never read aloud.
+  Int16List? audioOf(int ayahIndex) {
+    if (ayahIndex == _sessAyahIndex && _sessChunks.isNotEmpty) {
+      return floatChunksToPcm16(_sessChunks);
+    }
+    return _ayahAudio[ayahIndex];
+  }
+
+  /// Everything the app knows about one word right now: text, verdict, reasons, evidence and settings.
+  WordSnapshot snapshotOf(int ai, int w) {
+    final AyahProgress p = progressFor(ai);
+    final List<TokenDiag> toks = p.diag[w];
+    double? start;
+    double? end;
+    if (toks.isNotEmpty) {
+      start = toks.map((TokenDiag t) => t.start).reduce(math.min) / 25.0;
+      end = toks.map((TokenDiag t) => t.end).reduce(math.max) / 25.0;
+    }
+    final Int16List? audio = audioOf(ai);
+    return WordSnapshot(
+      surahId: surah.id,
+      surahName: surah.nameAr,
+      ayahNumber: ayahs[ai].number,
+      wordIndex: w,
+      wordCount: ayahs[ai].words.length,
+      wordText: ayahs[ai].words[w].text,
+      phonemes: ayahs[ai].words[w].phonemes,
+      ayahWords: <String>[for (final AyahWord x in ayahs[ai].words) x.text],
+      status: p.statuses[w],
+      verified: p.verified[w],
+      issues: List<WordIssue>.of(p.issues[w] ?? const <WordIssue>[]),
+      tokens: toks,
+      ayahDecoded: p.decoded,
+      ayahExpected: p.expected,
+      perf: p.perf,
+      tajweedOn: tajweedEnabled,
+      level: level.name,
+      audioSeconds: audio == null ? null : audio.length / 16000.0,
+      startSec: start,
+      endSec: end,
+    );
+  }
+
+  void _resetSession({bool stash = true}) {
+    if (stash) {
+      _stashAudio();
+    }
+    _sessAyahIndex = ayahIndex;
     _sessChunks.clear();
     _sessStarts.clear();
     _sessSamples = 0;
@@ -839,10 +1065,13 @@ class RecitationSessionController extends ChangeNotifier {
     _finishGuard?.cancel();
     unawaited(_verdictSub?.cancel());
     unawaited(_locateSub?.cancel());
+    levelTick.dispose();
     if (_sid != 0) {
       engine.cancel(_sid);
     }
-    unawaited(capture.dispose());
+    if (!_released) {
+      unawaited(capture.dispose());
+    }
     super.dispose();
   }
 }

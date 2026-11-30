@@ -96,8 +96,8 @@ class ReaderFrame(unittest.TestCase):
         self.assertIn("onAyahLongPress", READ)
         self.assertIn("onAyahLongPress", LAYOUT)
         self.assertIn("showAyahInfoSheet", READ)
-        # recitation page: only a word that has something to explain takes the tap
-        self.assertIn("onTap: flagged ?", REC)
+        # recitation page: EVERY word takes the tap: it opens "why this verdict?" (+ objection, copy); the page tap is for the gaps
+        self.assertIn("onTap: () => _openWord(context, c, ai, i),", REC)
 
     def test_font_size_control_is_saved_and_shared(self):
         self.assertIn("ReaderPrefs.fontScale", FRAME)

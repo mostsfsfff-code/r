@@ -194,3 +194,26 @@ Thresholds (EVENT_TAU, vowel/consonant tau) come from tools/gold (5 certified-co
 - `kDecisiveDoubts` (muaalem_engine.dart): في الأحكام ذات السياق الكامل لا يُعرض شك؛ الشك → صحيح، والخطأ المؤكَّد كما هو. النافذة السريعة لم تتغيّر. `resolve_doubts`/`resolveDoubts` مرآتان؛ لا تغيّر أحدهما دون الآخر (`test_decisive_tokens.py`).
 - نص الرسالة في `issue_builder.dart` فقط، ويُبنى من `alt` (لا من `decoded`) للحركة. لا تكتب «سُمع» دون دليل يسمّي المسموع. الحرف الحامل `carrier` ينتقل في السلك (العنصر 9).
 - كلمة فيها خطأ مؤكَّد لا تعرض ملاحظات مشكوكًا فيها، وتُدمج الملاحظات المتطابقة.
+
+
+## 2026-11-28 — hadr removed, tajweed switch redefined, night mode
+- The "حدر" (fast-reading) mode is gone from the app, the engine, the scoring (Dart and tools/scoring_ref/scoring.py) and the tests.
+- The "tajweed" checkbox now drops ONLY the rules of tajweed (madd lengths, ghunna, ikhfa / idgham / iqlab, qalqala, nasal rules). Letters, harakat,
+  the WRITTEN shadda, a vowel on a sukun letter, a madd letter that vanished, the final vowel (waqf / wasl) and repeated words stay judged.
+- Night mode: lib/core/theme/dark_mode.dart. The paper-side palette tokens are GETTERS (AppDarkMode.pick(light, dark)); a getter is not a
+  compile-time constant, so no `const` may contain one: tools/dark_const_check.py (run by test_dark_mode.py) finds any. When adding a colour to a
+  `const` widget, use a non-const widget if the colour comes from MushafPalette / RafiqColors / AppColors.
+
+## 2026-11-29 — "why this verdict?" + objections (lib/features/feedback/)
+- Tap ANY word on the recitation / memorize pages: word_sheet.dart shows the verdict, WHY in plain Arabic (word_explainer.dart, built only from the judge's
+  evidence), the raw evidence for the developer, and: اعترض / نسخ كل شيء / سجل الاعتراضات.
+- The engine now sends every token of every word with its evidence (TokenDiag, 23 fields, muaalem_engine.dart `_diagOf` <-> `TokenDiag.fromWire`) and the
+  ayah's free decode + expected sounds (perf['expected']). Frames are 25/s from the start of the ayah's audio.
+- The controller keeps the recording of each ayah (16-bit, <= 24 MB) so a word can be objected to later (controller.audioOf / snapshotOf).
+- An objection = two files in <documents>/rafiq_feedback, named by the app: <yyyymmdd-hhmmss>_S<surah>A<ayah>W<word>_<missed|false|other>.json/.wav.
+  The centre (feedback_center_screen.dart) can copy one / all, delete one / all, and send everything as ONE zip (README + index.json + pairs) via share_plus.
+
+## 2026-11-30 — colour hysteresis (no red that turns green)
+- recitation_session_controller.dart `_mayShow`: a full-context verdict changes a word's colour only if two such verdicts in a row agree; a first red / yellow
+  (or green->red) also needs the reader to be past the word (or it is the ayah's last word). A first "correct" is shown at once; the final verdict is authoritative.
+  Ported and exercised in test/test_colour_hysteresis.py.

@@ -49,8 +49,119 @@ class EvidenceNote {
 /// verdicts are unchanged: they still say only "correct" or stay pending.
 const bool kDecisiveDoubts = true;
 
+/// Everything the judge knew about ONE token (one sound) of a word: what was expected, what the model heard, the score and the
+/// thresholds it was compared with, and the tajweed event that was tested. Frames are 25 per second from the start of the ayah's audio.
+class TokenDiag {
+  const TokenDiag({
+    required this.p,
+    required this.sym,
+    required this.cls,
+    required this.free,
+    required this.tier,
+    this.decoded,
+    this.gop,
+    this.alt,
+    this.start = 0,
+    this.end = 0,
+    this.hard,
+    this.soft,
+    this.eventKind,
+    this.eventAlt,
+    this.eventMargin,
+    this.eventHard,
+    this.eventSoft,
+    this.eventRatio,
+    this.maddGot,
+    this.maddLegal,
+    this.carrier,
+    this.lCanon,
+    this.lAlt,
+  });
+
+  factory TokenDiag.fromWire(List<Object?> n) => TokenDiag(
+        p: n[0]! as int,
+        sym: n[1]! as String,
+        cls: n[2]! as String,
+        free: n[3]! as String,
+        decoded: n[4] as String?,
+        tier: Tier.values[n[5]! as int],
+        gop: (n[6] as num?)?.toDouble(),
+        alt: n[7] as String?,
+        start: n[8]! as int,
+        end: n[9]! as int,
+        hard: (n[10] as num?)?.toDouble(),
+        soft: (n[11] as num?)?.toDouble(),
+        eventKind: n[12] as String?,
+        eventAlt: n[13] as String?,
+        eventMargin: (n[14] as num?)?.toDouble(),
+        eventHard: (n[15] as num?)?.toDouble(),
+        eventSoft: (n[16] as num?)?.toDouble(),
+        eventRatio: (n[17] as num?)?.toDouble(),
+        maddGot: n[18] as int?,
+        maddLegal: (n[19] as List<Object?>?)?.map((Object? x) => (x! as num).toInt()).toList(),
+        carrier: n[20] as String?,
+        lCanon: (n[21] as num?)?.toDouble(),
+        lAlt: (n[22] as num?)?.toDouble(),
+      );
+
+  final int p;
+  final String sym;
+  final String cls;
+
+  /// How the free (unconstrained) decode compared with the expected sound: 'match' | 'sub' | 'del'.
+  final String free;
+  final String? decoded;
+  final Tier tier;
+  final double? gop;
+  final String? alt;
+  final int start;
+  final int end;
+  final double? hard;
+  final double? soft;
+  final String? eventKind;
+  final String? eventAlt;
+  final double? eventMargin;
+  final double? eventHard;
+  final double? eventSoft;
+  final double? eventRatio;
+  final int? maddGot;
+  final List<int>? maddLegal;
+  final String? carrier;
+  final double? lCanon;
+  final double? lAlt;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+        'p': p,
+        'sym': sym,
+        'class': cls,
+        'free_decode': free,
+        'decoded': decoded,
+        'tier': tier.name,
+        'gop': gop,
+        'gop_error_below': hard,
+        'gop_doubt_below': soft,
+        'alt': alt,
+        'frame_start': start,
+        'frame_end': end,
+        'event': eventKind,
+        'event_heard': eventAlt,
+        'event_margin': eventMargin,
+        'event_error_below': eventHard,
+        'event_doubt_below': eventSoft,
+        'madd_ratio': eventRatio,
+        'madd_counts_heard': maddGot,
+        'madd_counts_legal': maddLegal,
+        'carrier_letter': carrier,
+        'loglik_expected': lCanon,
+        'loglik_alt': lAlt,
+      };
+}
+
 class WordVerdict {
-  const WordVerdict({required this.tier, required this.reached, required this.notes, this.verified = false});
+  const WordVerdict({required this.tier, required this.reached, required this.notes, this.verified = false, this.diag = const <TokenDiag>[]});
+
+  /// Every token of the word with its evidence (empty while the word is still pending).
+  final List<TokenDiag> diag;
 
   /// true = decided by a full-context pass (safe to show at once); false = quick live window verdict.
   final bool verified;
@@ -86,14 +197,15 @@ class EngineVerdict {
 
 /// Where in the surah the reader is, found from the first seconds of audio (no expected ayah needed).
 class LocateResult {
-  const LocateResult({required this.sid, required this.found, required this.ayah, required this.word, required this.distance});
+  const LocateResult({required this.sid, required this.found, required this.surah, required this.ayah, required this.word, required this.distance});
 
   final int sid;
 
   /// false = the audio could not be matched to the surah (too little speech / noise): start from the beginning of the ayah.
   final bool found;
 
-  /// 1-based ayah number and 0-based word index where the recitation begins.
+  /// Where the recitation begins: surah (1..114), 1-based ayah number and 0-based word index. Anywhere in the Quran.
+  final int surah;
   final int ayah;
   final int word;
 
@@ -260,9 +372,10 @@ class MuaalemEngine {
         _locates.add(LocateResult(
           sid: m[1]! as int,
           found: m[2]! as bool,
-          ayah: m[3]! as int,
-          word: m[4]! as int,
-          distance: (m[5]! as num).toDouble(),
+          surah: m[3]! as int,
+          ayah: m[4]! as int,
+          word: m[5]! as int,
+          distance: (m[6]! as num).toDouble(),
         ));
       case 'verdict':
         final List<Object?> raw = m[4]! as List<Object?>;
@@ -291,6 +404,7 @@ class MuaalemEngine {
       tier: t < 0 ? null : Tier.values[t],
       reached: w[1]! as bool,
       verified: w.length > 3 && w[3] == true,
+      diag: w.length > 4 ? <TokenDiag>[for (final Object? d in w[4]! as List<Object?>) TokenDiag.fromWire(d! as List<Object?>)] : const <TokenDiag>[],
       notes: <EvidenceNote>[
         for (final Object? raw in w[2]! as List<Object?>) _note(raw! as List<Object?>),
       ],
@@ -312,15 +426,8 @@ class MuaalemEngine {
     );
   }
 
-  /// The user's tajweed checkbox: false = only letters and harakat are judged (no madd/ghunna/qalqala/... and no waqf/wasl checks).
-  bool _hadr = false;
-  bool get hadrEnabled => _hadr;
-  set hadrEnabled(bool v) {
-    _hadr = v;
-    _live?.port?.send(<Object?>['hadr', v]);
-    _verify?.port?.send(<Object?>['hadr', v]);
-  }
-
+  /// The user's tajweed checkbox: false = the RULES of tajweed are not judged (madd lengths, ghunna, ikhfa / idgham / iqlab,
+  /// qalqala). Letters, harakat, the written shadda, a vowel on a sukun letter, the final vowel and repeated words stay judged.
   bool _tajweed = true;
   bool get tajweedEnabled => _tajweed;
   set tajweedEnabled(bool v) {
@@ -332,8 +439,8 @@ class MuaalemEngine {
   /// Starts a session for one ayah. The result ids are used for every following call.
   ///
   /// [startWord]: the reader begins at this word of the ayah (0 = the first word); the words before it are not judged.
-  /// [locate]: no ayah is expected yet: the first seconds of audio are matched against the whole surah ([locates] reports where
-  /// the reader is), [ayah] is only the hint used to choose between repeated phrases.
+  /// [locate]: no ayah is expected yet: the first seconds of audio are matched against the WHOLE Quran ([locates] reports where
+  /// the reader is, in any surah); [surah] / [ayah] are only the hint used to choose between repeated phrases.
   int beginSession(int surah, int ayah, SensitivityLevel level, {int startWord = 0, bool locate = false}) {
     final int sid = ++_nextSid;
     if (_skips.length > 64) {
@@ -344,8 +451,6 @@ class MuaalemEngine {
     final bool verifier = _verify?.port != null;
     _live?.port?.send(<Object?>['tajweed', _tajweed]); // a restarted worker never forgets the checkbox
     _verify?.port?.send(<Object?>['tajweed', _tajweed]);
-    _live?.port?.send(<Object?>['hadr', _hadr]);
-    _verify?.port?.send(<Object?>['hadr', _hadr]);
     _live?.port?.send(<Object?>['begin', sid, surah, ayah, level.index, us, !verifier, startWord, locate]);
     _verify?.port?.send(<Object?>['begin', sid, surah, ayah, level.index, us, true, startWord, locate]);
     return sid;
@@ -391,7 +496,6 @@ const int _reuseExtraSamples = 4800; // at stop, <= 0.3 s unheard audio never ne
 const int _reuseMaxExtraSamples = 16000 * 3; // ... and up to 3 s of it if it is quiet (the usual auto-stop case)
 const double _reuseQuietRatio = 0.15; // RMS of the unheard tail relative to the whole recording
 const int _cropMargin = 8;
-const int _verifyMinNewSamplesHadr = 1600; // hadr: re-verify every 0.1 s of new audio (the hand-over now waits for the verified verdict)
 const int _verifyMinNewSamples = 3200; // the verify worker re-runs when 0.3 s of new audio exists
 const int _lookWords = 3; // words of the NEXT ayah appended to the expected sequence: the last word of an ayah is judged once the reader moves on (no silence needed)
 const int _wordEndBlank = 10; // model frames (0.4 s) of silence after a completed word => it is finished
@@ -477,8 +581,6 @@ class _Worker {
   /// Device benchmark: seconds of compute per second of audio for one plain model pass (picks the chunk level).
   final double rho;
   bool tajweed = true;
-  bool hadr = false; // the user's checkbox
-  bool fastMode = false; // = hadr (set before each judge)
   double realRate = 0;
   double wordRate = 0; // words reached per second of real speech (robust when the decode drops sounds)
 
@@ -557,7 +659,8 @@ class _Worker {
     sid = s;
     locating = locate;
     locDone = false;
-    locSurah = surah;
+    _locLastM = 0;
+    locHintSurah = surah;
     locHintAyah = ayah;
     answersFinal = true;
     active = true;
@@ -611,58 +714,91 @@ class _Worker {
     }
   }
 
-  // ---- locating the reader (no ayah chosen): match the decoded sounds against the consonant skeleton of the surah ----------
+  // ---- locating the reader (no ayah chosen): match the decoded sounds against the consonant skeleton of the WHOLE Quran --------
   bool locating = false;
   bool locDone = false;
-  int locSurah = 0;
+  int locHintSurah = 1;
   int locHintAyah = 1;
-  int _locBuiltFor = -1;
+  int _locLastM = 0;
+  bool _locBuilt = false;
   List<int> _locRef = <int>[];
   final List<int> _locWordStart = <int>[]; // index in _locRef where each word begins
+  final List<int> _locWordSurah = <int>[];
   final List<int> _locWordAyah = <int>[];
   final List<int> _locWordIdx = <int>[];
 
-  static bool _isSkeletonId(int id) => id >= 0 && !kHarakatIds.contains(id) && !kMaddIds.contains(id) && id != 38 && id != 39 && id != 40;
+  /// Only the letters (ids 1..28: hamza .. ya): vowels, madd signs and the tajweed signs of the model are left out.
+  static bool _isSkeletonId(int id) => id >= 1 && id <= 28;
 
-  /// Consonant skeleton (shadda / repeated letters collapsed): robust to the vowel, madd and tajweed slips the judge is for.
+  /// Consonant skeleton of all 114 surahs (shadda / repeated letters collapsed): robust to the vowel, madd and tajweed slips the
+  /// judge is for. Built once per worker (about a quarter of a million letters).
   void _buildLocateIndex() {
-    if (_locBuiltFor == locSurah) {
+    if (_locBuilt) {
       return;
     }
-    _locRef = <int>[];
-    _locWordStart.clear();
-    _locWordAyah.clear();
-    _locWordIdx.clear();
-    for (int a = 1;; a++) {
-      final QpsAyah? ay = qps.tryAyah(locSurah, a);
-      if (ay == null) {
-        break;
-      }
-      for (int w = 0; w < ay.words.length; w++) {
-        _locWordStart.add(_locRef.length);
-        _locWordAyah.add(a);
-        _locWordIdx.add(w);
-        for (final int cp in ay.words[w].wasl.runes) {
-          if (cp == 0x20) {
-            continue;
-          }
-          final int id = kQpsVocab.indexOf(String.fromCharCode(cp));
-          if (_isSkeletonId(id) && (_locRef.isEmpty || _locRef.last != id)) {
-            _locRef.add(id);
+    final List<int> ref = <int>[];
+    for (int su = 1; su <= 114; su++) {
+      for (int a = 1;; a++) {
+        final QpsAyah? ay = qps.tryAyah(su, a);
+        if (ay == null) {
+          break;
+        }
+        for (int w = 0; w < ay.words.length; w++) {
+          _locWordStart.add(ref.length);
+          _locWordSurah.add(su);
+          _locWordAyah.add(a);
+          _locWordIdx.add(w);
+          for (final int cp in ay.words[w].wasl.runes) {
+            if (cp == 0x20) {
+              continue;
+            }
+            final int id = kQpsVocab.indexOf(String.fromCharCode(cp));
+            if (_isSkeletonId(id) && (ref.isEmpty || ref.last != id)) {
+              ref.add(id);
+            }
           }
         }
       }
     }
-    _locBuiltFor = locSurah;
+    _locRef = ref;
+    _locBuilt = true;
   }
 
-  void _emitLocate(bool found, int ayah, int word, double distance) {
+  void _emitLocate(bool found, int surah, int ayah, int word, double distance) {
     locDone = true;
-    send.send(<Object?>['locate', sid, found, ayah, word, distance]);
+    send.send(<Object?>['locate', sid, found, surah, ayah, word, distance]);
   }
 
-  /// One locating pass on the audio heard so far. Semi-global edit distance (free start and end inside the surah) of the decoded
-  /// skeleton against the whole surah; the reader begins at the word whose start is nearest to the best match start.
+  // Trigram index of the skeleton (CSR layout): where every run of three letters occurs. It points the search at the few places
+  // that can match, so one search is a few thousand cell updates instead of ten million (same answers on the 23 recordings).
+  static const int _triKeys = 28 * 28 * 28;
+  Int32List _triStart = Int32List(0);
+  Int32List _triPos = Int32List(0);
+
+  void _buildTrigramIndex() {
+    final List<int> r = _locRef;
+    final int n = r.length;
+    final Int32List counts = Int32List(_triKeys + 1);
+    for (int p = 0; p + 2 < n; p++) {
+      counts[(((r[p] - 1) * 28 + (r[p + 1] - 1)) * 28 + (r[p + 2] - 1)) + 1]++;
+    }
+    for (int k = 0; k < _triKeys; k++) {
+      counts[k + 1] += counts[k];
+    }
+    final Int32List fill = Int32List.fromList(counts);
+    final Int32List pos = Int32List(counts[_triKeys]);
+    for (int p = 0; p + 2 < n; p++) {
+      final int key = ((r[p] - 1) * 28 + (r[p + 1] - 1)) * 28 + (r[p + 2] - 1);
+      pos[fill[key]++] = p;
+    }
+    _triStart = counts;
+    _triPos = pos;
+  }
+
+  /// One locating pass on the audio heard so far. Semi-global edit distance (free start and end) of the decoded skeleton against
+  /// the places of the whole Quran that share at least two runs of three letters with it; the reader begins at the word whose start
+  /// is nearest to the best match start. Validated on the model's real output for 23 recordings: 20 right, none wrong, the rest
+  /// simply not decided yet (wrong hint included).
   void locateStep(Float64List logits, int frames) {
     if (locDone) {
       return;
@@ -674,77 +810,131 @@ class _Worker {
         d.add(t);
       }
     }
-    final bool enough = d.length >= 12;
-    final bool late = samples >= 16000 * 9;
+    // 8 sounds already place the reader; a slow, tartil reciter says few sounds per second, so wait as long as needed:
+    // give up only after 30 s of audio.
+    final bool enough = d.length >= 8;
+    final bool late = samples >= 16000 * 30;
     if (!enough && !late) {
       return;
     }
     if (!enough) {
-      _emitLocate(false, 0, 0, 1.0);
+      _emitLocate(false, 0, 0, 0, 1.0);
       return;
     }
-    if (d.length > 36) {
-      d.removeRange(36, d.length);
+    if (d.length > 40) {
+      d.removeRange(40, d.length);
     }
-    _buildLocateIndex();
+    if (d.length < _locLastM + 2 && d.length < 40 && !late) {
+      return;
+    }
+    _locLastM = d.length;
+    if (!_locBuilt) {
+      _buildLocateIndex();
+      _buildTrigramIndex();
+    }
     final List<int> r = _locRef;
     final int n = r.length;
     final int m = d.length;
     if (n == 0) {
-      _emitLocate(false, 0, 0, 1.0);
+      _emitLocate(false, 0, 0, 0, 1.0);
       return;
     }
-    Int32List prevD = Int32List(n + 1);
-    Int32List prevS = Int32List(n + 1);
-    Int32List curD = Int32List(n + 1);
-    Int32List curS = Int32List(n + 1);
-    for (int j = 0; j <= n; j++) {
-      prevD[j] = 0;
-      prevS[j] = j;
-    }
-    for (int i = 1; i <= m; i++) {
-      curD[0] = i;
-      curS[0] = 0;
-      final int di = d[i - 1];
-      for (int j = 1; j <= n; j++) {
-        int best = prevD[j - 1] + (r[j - 1] == di ? 0 : 1);
-        int start = prevS[j - 1];
-        final int up = prevD[j] + 1;
-        if (up < best) {
-          best = up;
-          start = prevS[j];
-        }
-        final int left = curD[j - 1] + 1;
-        if (left < best) {
-          best = left;
-          start = curS[j - 1];
-        }
-        curD[j] = best;
-        curS[j] = start;
+    // 1) where can it be? Votes of the shared trigrams, by start position (buckets of 8).
+    final Map<int, int> votes = <int, int>{};
+    for (int i = 0; i + 2 < m; i++) {
+      final int key = ((d[i] - 1) * 28 + (d[i + 1] - 1)) * 28 + (d[i + 2] - 1);
+      final int from = _triStart[key];
+      final int to = _triStart[key + 1];
+      if (to - from > 400) {
+        continue; // a run that common says nothing
       }
-      final Int32List td = prevD;
-      prevD = curD;
-      curD = td;
-      final Int32List ts = prevS;
-      prevS = curS;
-      curS = ts;
+      for (int q = from; q < to; q++) {
+        final int bucket = (_triPos[q] - i) >> 3;
+        votes[bucket] = (votes[bucket] ?? 0) + 1;
+      }
     }
-    // prevD / prevS now hold the last row. Best end, then every end within one edit of it (repeated phrases).
+    final List<int> buckets = <int>[for (final MapEntry<int, int> e in votes.entries) if (e.value >= 2) e.key];
+    if (buckets.isEmpty) {
+      if (late) {
+        _emitLocate(false, 0, 0, 0, 1.0);
+      }
+      return;
+    }
+    buckets.sort((int x, int y) => votes[y]!.compareTo(votes[x]!));
+    final List<List<int>> wins = <List<int>>[
+      for (final int b in buckets.take(60)) <int>[math.max(0, b * 8 - 12), math.min(n, b * 8 + 8 + m + 12)],
+    ]..sort((List<int> x, List<int> y) => x[0].compareTo(y[0]));
+    final List<List<int>> merged = <List<int>>[];
+    for (final List<int> w in wins) {
+      if (merged.isNotEmpty && w[0] <= merged.last[1]) {
+        merged.last[1] = math.max(merged.last[1], w[1]);
+      } else {
+        merged.add(<int>[w[0], w[1]]);
+      }
+    }
+    // 2) the exact distance inside those windows only
+    final List<int> endDist = <int>[];
+    final List<int> endStart = <int>[];
+    for (final List<int> w in merged) {
+      final int lo = w[0];
+      final int len = w[1] - w[0];
+      Int32List prevD = Int32List(len + 1);
+      Int32List prevS = Int32List(len + 1);
+      Int32List curD = Int32List(len + 1);
+      Int32List curS = Int32List(len + 1);
+      for (int j = 0; j <= len; j++) {
+        prevS[j] = j;
+      }
+      for (int i = 1; i <= m; i++) {
+        curD[0] = i;
+        curS[0] = 0;
+        final int di = d[i - 1];
+        for (int j = 1; j <= len; j++) {
+          int best = prevD[j - 1] + (r[lo + j - 1] == di ? 0 : 1);
+          int start = prevS[j - 1];
+          final int up = prevD[j] + 1;
+          if (up < best) {
+            best = up;
+            start = prevS[j];
+          }
+          final int left = curD[j - 1] + 1;
+          if (left < best) {
+            best = left;
+            start = curS[j - 1];
+          }
+          curD[j] = best;
+          curS[j] = start;
+        }
+        final Int32List td = prevD;
+        prevD = curD;
+        curD = td;
+        final Int32List ts = prevS;
+        prevS = curS;
+        curS = ts;
+      }
+      for (int j = 1; j <= len; j++) {
+        endDist.add(prevD[j]);
+        endStart.add(prevS[j] + lo);
+      }
+    }
     int bestD = m + 1;
-    for (int j = 1; j <= n; j++) {
-      if (prevD[j] < bestD) {
-        bestD = prevD[j];
+    for (final int e in endDist) {
+      if (e < bestD) {
+        bestD = e;
       }
     }
-    if (bestD > (m * 0.34).floor()) {
-      if (samples >= 16000 * 9) {
-        _emitLocate(false, 0, 0, bestD / m);
+    // few sounds: at most ONE wrong sound; more sounds: up to a third wrong (a slip of the reciter, or of the model)
+    final int allowed = m >= 12 ? (m * 0.34).floor() : 1;
+    if (bestD > allowed) {
+      if (late) {
+        _emitLocate(false, 0, 0, 0, bestD / m);
       }
       return;
     }
+    final int hintId = locHintSurah * 1000 + locHintAyah;
     int hintWord = 0;
     for (int k = 0; k < _locWordAyah.length; k++) {
-      if (_locWordAyah[k] >= locHintAyah) {
+      if (_locWordSurah[k] * 1000 + _locWordAyah[k] >= hintId) {
         hintWord = k;
         break;
       }
@@ -752,14 +942,27 @@ class _Worker {
     // Among the ends with the best distance (an exactly repeated phrase gives several), take the one nearest to the hinted ayah.
     int chosenStart = -1;
     int chosenGap = 1 << 30;
-    for (int j = 1; j <= n; j++) {
-      if (prevD[j] != bestD) {
+    for (int k = 0; k < endDist.length; k++) {
+      if (endDist[k] != bestD) {
         continue;
       }
-      final int gap = (_locWordStart[hintWord] - prevS[j]).abs();
+      final int gap = (_locWordStart[hintWord] - endStart[k]).abs();
       if (chosenStart < 0 || gap < chosenGap) {
-        chosenStart = prevS[j];
+        chosenStart = endStart[k];
         chosenGap = gap;
+      }
+    }
+    // The same words (or almost) in ANOTHER place of the Quran make the answer a guess: keep listening, the next words tell them
+    // apart. Only at 40 sounds does the hint decide.
+    if (m < 40) {
+      final int slack = m < 12 ? 1 : 0;
+      for (int k = 0; k < endDist.length; k++) {
+        if (endDist[k] <= bestD + slack && (endStart[k] - chosenStart).abs() > m + 3) {
+          if (late) {
+            _emitLocate(false, 0, 0, 0, bestD / m);
+          }
+          return;
+        }
       }
     }
     int word = 0;
@@ -771,7 +974,7 @@ class _Worker {
         word = k;
       }
     }
-    _emitLocate(true, _locWordAyah[word], _locWordIdx[word], bestD / m);
+    _emitLocate(true, _locWordSurah[word], _locWordAyah[word], _locWordIdx[word], bestD / m);
   }
 
   Map<String, Object?> perf(int audioSamples) {
@@ -793,7 +996,6 @@ class _Worker {
       'ortThreads': model.threads,
       'xnnpack': model.xnnpack,
       'liveWindowS': win / 100,
-      'hadrMode': fastMode,
       'realRate': double.parse(realRate.toStringAsFixed(1)),
       'tempo': tempo,
       'diag': lastDiag,
@@ -874,10 +1076,8 @@ class _Worker {
   }
 
 
-  /// Hadr mode is the USER's choice (the "حدر" checkbox): ticked = 50 fps head, letters + whole words only; unticked = the normal full judgement.
-  /// The speaking rate is still measured, for the accuracy sheet only.
+  /// The speaking rate is measured for the accuracy sheet only.
   void _updateFastMode(int reachedTokens, List<List<int>> spans, int lastWord, int decodedTokens) {
-    fastMode = hadr;
     if (spans.length < 12) return;
     final double sec = (spans.last[1] - spans.first[0]) / _fps;
     if (sec < 1.0 || reachedTokens < 12) return;
@@ -1134,8 +1334,39 @@ class _Worker {
             ],
       ],
       isVerified,
+      // every token of the word with all of its evidence (the "why this verdict?" sheet and the objection record)
+      <Object?>[for (final TokenEvidence t in w.tokens) _diagOf(t)],
     ];
   }
+
+  static double? _r2(double? v) => v == null ? null : double.parse(v.toStringAsFixed(2));
+
+  /// One token with everything the judge knew about it, compact: see TokenDiag.fromWire.
+  static List<Object?> _diagOf(TokenEvidence t) => <Object?>[
+        t.p,
+        t.sym,
+        t.cls,
+        t.free,
+        t.decoded,
+        t.tier.index,
+        _r2(t.gop),
+        t.alt,
+        t.start,
+        t.end,
+        _r2(t.hard),
+        _r2(t.soft),
+        t.diagKind ?? t.eventKind,
+        t.eventAlt,
+        _r2(t.diagMargin ?? t.eventMargin),
+        _r2(t.diagHard),
+        _r2(t.diagSoft),
+        _r2(t.eventRatio),
+        t.maddGot,
+        t.maddLegal,
+        t.carrier,
+        _r2(t.lCanon),
+        _r2(t.lAlt),
+      ];
 
   List<Object?> _pending(int i, int reachedWord) => <Object?>[-1, i <= reachedWord, const <Object?>[], false];
 
@@ -1257,7 +1488,8 @@ class _Worker {
       _final(busy, finishUs);
       return;
     }
-    final ({Float64List logits, int frames})? r = verify ? inferFull() : inferWindow();
+    // Locating reads ALL the audio heard so far (the 4 s window of the quick pass would hold too few sounds of a slow reciter).
+    final ({Float64List logits, int frames})? r = (verify || locating) ? inferFull() : inferWindow();
     if (verify) {
       lastVerifySamples = samples;
     }
@@ -1317,16 +1549,14 @@ class _Worker {
     final List<ExpectedWord> prefix = words.sublist(0, committed);
     final Stopwatch jsw = Stopwatch()..start();
     final int crop50 = math.min(2 * crop, lp50Frames);
-    final bool useFast = fastMode && lp50Logits != null && crop50 > 0;
     final AyahJudgement j = judgeAyah(
-      useFast ? Float64List.sublistView(lp50Logits!, 0, crop50 * v) : Float64List.sublistView(r.logits, 0, crop * v),
-      useFast ? crop50 : crop,
+      Float64List.sublistView(r.logits, 0, crop * v),
+      crop,
       prefix,
       cal: cal,
       level: level,
-      lp50: (useFast || lp50Logits == null) ? null : Float64List.sublistView(lp50Logits!, 0, crop50 * v),
-      frames50: (useFast || lp50Logits == null) ? 0 : crop50,
-      fast: useFast,
+      lp50: lp50Logits == null ? null : Float64List.sublistView(lp50Logits!, 0, crop50 * v),
+      frames50: lp50Logits == null ? 0 : crop50,
       ayahEnd: committed >= nw,
       continues: lastWord >= nw,
       tajweed: tajweed,
@@ -1349,7 +1579,9 @@ class _Worker {
       false,
       decodedText,
       encodeLive(j, committed, lastWord, fullContext: verify),
-      perf(samples),
+      perf(samples)
+        ..['expected'] = j.expected
+        ..['calibration'] = j.calibrationStatus,
       null,
       nextStart,
     ]);
@@ -1412,17 +1644,15 @@ class _Worker {
     final int crop50 = math.min(2 * crop, lp50Frames);
     final Stopwatch jsw = Stopwatch()..start();
     _updateFastMode(reachF.end, reachF.spans, reachedF, reachF.tokens.length);
-    final bool useFast = fastMode && lp50Logits != null && crop50 > 0;
     final Float64List? l50 = lp50Logits == null ? null : (crop50 == lp50Frames ? lp50Logits : Float64List.sublistView(lp50Logits!, 0, crop50 * v));
     final AyahJudgement j = judgeAyah(
-      useFast ? l50! : (crop == r.frames ? r.logits : Float64List.sublistView(r.logits, 0, crop * v)),
-      useFast ? crop50 : crop,
+      crop == r.frames ? r.logits : Float64List.sublistView(r.logits, 0, crop * v),
+      crop,
       partial ? words.sublist(0, committed) : words,
       cal: cal,
       level: level,
-      lp50: useFast ? null : l50,
-      frames50: (useFast || l50 == null) ? 0 : crop50,
-      fast: useFast,
+      lp50: l50,
+      frames50: l50 == null ? 0 : crop50,
       ayahEnd: !partial,
       continues: reachedF >= nw, // the reader went on into the next ayah: wasl, the last letter keeps its harakah
       tajweed: tajweed,
@@ -1493,7 +1723,9 @@ class _Worker {
       true,
       d.j.decoded,
       encode(d.j, d.reached + 1, d.reached, true),
-      perf(samples),
+      perf(samples)
+        ..['expected'] = d.j.expected
+        ..['calibration'] = d.j.calibrationStatus,
       d.j.error,
     ]);
   }
@@ -1533,8 +1765,6 @@ Future<void> _workerMain(List<Object?> args) async {
       switch (m[0]) {
         case 'tajweed':
           worker.tajweed = m[1] == true;
-        case 'hadr':
-          worker.hadr = m[1] == true;
         case 'begin':
           worker.begin(m[1]! as int, m[2]! as int, m[3]! as int, m[4]! as int, skip: m.length > 7 ? (m[7] as int? ?? 0) : 0, locate: m.length > 8 && m[8] == true);
           worker.answersFinal = m.length > 6 ? m[6] == true : true;
@@ -1594,7 +1824,7 @@ Future<void> _pump(_Worker w, SendPort out) async {
         w.update(isFinal: true, finishUs: w.finishUs);
       } else if (w.fullContextRole) {
         // Verify worker: full-context passes back to back on the latest audio (never queued).
-        if (w.samples - w.lastUpdateSamples >= (w.hadr ? _verifyMinNewSamplesHadr : _verifyMinNewSamples)) {
+        if (w.samples - w.lastUpdateSamples >= _verifyMinNewSamples) {
           w.lastUpdateSamples = w.samples;
           w.update(isFinal: false, finishUs: 0, verify: true);
         }

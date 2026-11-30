@@ -47,7 +47,7 @@ class _SurahListState extends ConsumerState<SurahList> {
     super.dispose();
   }
 
-  static const TextStyle _ink = TextStyle(fontFamily: 'Tajawal', fontSize: 16, color: MushafPalette.ink);
+  static TextStyle get _ink => TextStyle(fontFamily: 'Tajawal', fontSize: 16, color: MushafPalette.ink);
 
   @override
   Widget build(BuildContext context) {
@@ -82,7 +82,7 @@ class _SurahListState extends ConsumerState<SurahList> {
       } else if (found!.hits.isEmpty) {
         rows.add(Padding(
           padding: const EdgeInsets.all(14),
-          child: Text(_query.trim().length < 2 ? 'اكتب كلمتين أو حرفين على الأقل للبحث في الآيات' : 'لا توجد آية بهذه الكلمات', style: const TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
+          child: Text(_query.trim().length < 2 ? 'اكتب كلمتين أو حرفين على الأقل للبحث في الآيات' : 'لا توجد آية بهذه الكلمات', style: TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
         ));
       } else {
         for (final AyahHit h in found.hits) {
@@ -96,13 +96,13 @@ class _SurahListState extends ConsumerState<SurahList> {
         if (found.total > found.hits.length) {
           rows.add(Padding(
             padding: const EdgeInsets.all(12),
-            child: Text('عُرضت أول ${toArabicDigits(found.hits.length)} نتيجة، أضف كلمة لتضييق البحث', textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
+            child: Text('عُرضت أول ${toArabicDigits(found.hits.length)} نتيجة، أضف كلمة لتضييق البحث', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
           ));
         }
       }
     }
     if (rows.isEmpty) {
-      rows.add(const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('لا توجد نتائج', style: TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)))));
+      rows.add(Padding(padding: EdgeInsets.all(24), child: Center(child: Text('لا توجد نتائج', style: TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)))));
     }
 
     return Column(
@@ -118,11 +118,11 @@ class _SurahListState extends ConsumerState<SurahList> {
             cursorColor: MushafPalette.greenMid,
             decoration: InputDecoration(
               hintText: 'ابحث باسم السورة أو بكلمة من الآية',
-              hintStyle: const TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk),
-              prefixIcon: const Icon(Icons.search_rounded, color: MushafPalette.goldDark),
+              hintStyle: TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk),
+              prefixIcon: Icon(Icons.search_rounded, color: MushafPalette.goldDark),
               suffixIcon: searching
                   ? IconButton(
-                      icon: const Icon(Icons.close_rounded, color: MushafPalette.mutedInk),
+                      icon: Icon(Icons.close_rounded, color: MushafPalette.mutedInk),
                       onPressed: () {
                         _q.clear();
                         setState(() => _query = '');
@@ -131,7 +131,7 @@ class _SurahListState extends ConsumerState<SurahList> {
                   : null,
               filled: false,
               contentPadding: const EdgeInsets.symmetric(vertical: 14),
-              enabledBorder: const UnderlineInputBorder(borderSide: BorderSide(color: MushafPalette.goldDark)),
+              enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: MushafPalette.goldDark)),
               focusedBorder: const UnderlineInputBorder(borderSide: BorderSide(color: MushafPalette.greenMid, width: 2)),
             ),
           ),
@@ -159,7 +159,7 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
-      child: Text(text, style: const TextStyle(fontFamily: 'Amiri', fontSize: 21, fontWeight: FontWeight.w700, color: MushafPalette.rubric)),
+      child: Text(text, style: TextStyle(fontFamily: 'Amiri', fontSize: 21, fontWeight: FontWeight.w700, color: MushafPalette.rubric)),
     );
   }
 }
@@ -202,10 +202,10 @@ class _SurahRow extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text('سورة ${s.nameAr}', style: const TextStyle(fontFamily: 'Amiri', fontSize: 22, fontWeight: FontWeight.w700, color: MushafPalette.ink, height: 1.25)),
+                    Text('سورة ${s.nameAr}', style: TextStyle(fontFamily: 'Amiri', fontSize: 22, fontWeight: FontWeight.w700, color: MushafPalette.ink, height: 1.25)),
                     Text(
                       '${s.revelation} • ${toArabicDigits(s.ayahCount)} آية',
-                      style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: MushafPalette.mutedInk),
+                      style: TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: MushafPalette.mutedInk),
                     ),
                     if (mem > 0) ...<Widget>[
                       const SizedBox(height: 4),
@@ -220,7 +220,7 @@ class _SurahRow extends StatelessWidget {
                   ],
                 ),
                 const Expanded(child: Padding(padding: EdgeInsets.fromLTRB(8, 18, 8, 0), child: SizedBox(height: 4, child: CustomPaint(painter: _LeaderPainter())))),
-                if (page != null) Text(toArabicDigits(page!), style: const TextStyle(fontFamily: 'Amiri', fontSize: 20, fontWeight: FontWeight.w700, color: MushafPalette.goldDark)),
+                if (page != null) Text(toArabicDigits(page!), style: TextStyle(fontFamily: 'Amiri', fontSize: 20, fontWeight: FontWeight.w700, color: MushafPalette.goldDark)),
               ],
             ),
           ),
@@ -264,11 +264,11 @@ class _AyahRow extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(ayah.text, maxLines: 3, overflow: TextOverflow.ellipsis, textAlign: TextAlign.justify, style: const TextStyle(fontFamily: 'AmiriQuran', fontSize: 21, height: 1.8, color: MushafPalette.ink)),
+            Text(ayah.text, maxLines: 3, overflow: TextOverflow.ellipsis, textAlign: TextAlign.justify, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: 21, height: 1.8, color: MushafPalette.ink)),
             const SizedBox(height: 4),
             Text(
               '${surah == null ? '' : 'سورة ${surah!.nameAr} • '}الآية ${toArabicDigits(ayah.number)}${page == null ? '' : ' • صفحة ${toArabicDigits(page!)}'}',
-              style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, fontWeight: FontWeight.w700, color: MushafPalette.rubric),
+              style: TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, fontWeight: FontWeight.w700, color: MushafPalette.rubric),
             ),
           ],
         ),

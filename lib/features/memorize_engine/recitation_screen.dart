@@ -17,7 +17,6 @@ import '../../core/theme/app_motion.dart';
 import '../../core/theme/rafiq_colors.dart';
 import '../../core/theme/rafiq_typography.dart';
 import 'recitation_session_controller.dart';
-import 'word_issue.dart';
 import 'widgets/accuracy_sheet.dart';
 import '../../core/theme/mushaf_palette.dart';
 import 'widgets/mushaf_chrome.dart';
@@ -25,6 +24,9 @@ import 'widgets/recitation_widgets.dart';
 import '../mistakes/mistake_log_screen.dart';
 import '../mushaf/ayah_info_sheet.dart';
 import '../mushaf/mushaf_page_layout.dart';
+import '../../core/audio_engine/muaalem/muaalem_engine.dart' show LocateResult;
+import '../feedback/feedback_center_screen.dart';
+import '../feedback/word_sheet.dart';
 import '../mushaf/page_physics.dart';
 import '../mushaf/page_prefetch.dart';
 import '../mushaf/mushaf_reader_frame.dart';
@@ -40,12 +42,16 @@ class RecitationScreen extends ConsumerStatefulWidget {
     required this.ayahs,
     required this.mode,
     this.startAyahIndex = 0,
+    this.handoff,
   });
 
   final Surah surah;
   final List<Ayah> ayahs;
   final EvaluationMode mode;
   final int startAyahIndex;
+
+  /// Set when the reader was found in this surah while reciting another one: the recording carries on, without a gap.
+  final RecitationHandoff? handoff;
 
   @override
   ConsumerState<RecitationScreen> createState() => _RecitationScreenState();
@@ -82,7 +88,37 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
       startAyahIndex: widget.startAyahIndex,
       // Recitation / test: the reader may begin anywhere (any ayah, any word); the app finds the place by itself.
       autoLocate: widget.mode == EvaluationMode.recite,
+      handoff: widget.handoff,
     );
+    _controller.onSwitchSurah = _switchSurah;
+  }
+
+  /// The reader is reciting ANOTHER surah than the one open: open that surah (its text and words), hand the running microphone and
+  /// the audio heard so far to its screen, and replace this one by it.
+  Future<void> _switchSurah(LocateResult found) async {
+    try {
+      final List<Surah> all = await ref.read(allSurahsProvider.future);
+      final List<Ayah> ayahs = await ref.read(surahAyahsProvider(found.surah).future);
+      if (!mounted) {
+        return;
+      }
+      final RecitationHandoff handoff = _controller.release(found);
+      await Navigator.of(context).pushReplacement<void, void>(
+        MaterialPageRoute<void>(
+          builder: (BuildContext context) => RecitationScreen(
+            surah: all[found.surah - 1],
+            ayahs: ayahs,
+            mode: widget.mode,
+            startAyahIndex: (found.ayah - 1).clamp(0, ayahs.length - 1),
+            handoff: handoff,
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        _controller.switchFailed();
+      }
+    }
   }
 
   @override
@@ -107,7 +143,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
     final MushafPages? pages = ref.watch(mushafPagesProvider).value;
     final MushafLines? mushaf = ref.watch(mushafLinesProvider).value;
     if (pages == null || mushaf == null) {
-      return const Scaffold(backgroundColor: MushafPalette.paperBottom, body: Center(child: CircularProgressIndicator()));
+      return Scaffold(backgroundColor: MushafPalette.paperBottom, body: Center(child: CircularProgressIndicator()));
     }
     if (_pager == null) {
       _firstPage = pages.pageOf(widget.surah.id, 1);
@@ -153,6 +189,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
                     ),
                   ),
                   MushafMenuEntry(icon: Icons.fact_check_outlined, label: 'سجل أخطائي', onTap: () => openMistakeLog(context)),
+                  MushafMenuEntry(icon: Icons.flag_outlined, label: 'سجل اعتراضاتي', onTap: () => unawaited(Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (BuildContext context) => const FeedbackCenterScreen())))),
                   MushafMenuEntry(icon: Icons.verified_outlined, label: 'عن دقة التصحيح', onTap: () => showAccuracySheet(context)),
                 ],
               ),
@@ -166,7 +203,14 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
                 _shownPage = _firstPage + i;
                 _warmAround(_shownPage, mushaf);
               },
-              itemBuilder: (BuildContext context, int i) => _page(context, c, mushaf, _firstPage + i, hide, fontScale),
+              itemBuilder: (BuildContext context, int i) {
+                final int page = _firstPage + i;
+                return StampedChild(
+                  key: ValueKey<int>(page),
+                  stamp: _stampOf(c, mushaf, page, hide, fontScale),
+                  builder: (BuildContext context) => _page(context, c, mushaf, page, hide, fontScale),
+                );
+              },
             ),
             bottom: MushafMiniDock(
               controller: c,
@@ -202,7 +246,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
     }
     if (untouched) {
       if (memorize) {
-        return const _Note(Icons.mic_none_rounded, 'الكلمات مخفية: اقرأها من حفظك لتنكشف • اضغط مطوّلًا على آية لمعلوماتها');
+        return const _Note(Icons.mic_none_rounded, 'الكلمات مخفية: اقرأها من حفظك لتنكشف • اضغط مطوّلًا على آية لمعلوماتها ومتشابهاتها');
       }
       return _Note(
         Icons.mic_none_rounded,
@@ -262,6 +306,22 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
     });
   }
 
+  /// Hash of everything [page] shows that can change while reciting: the page is built again only when this changes.
+  int _stampOf(RecitationSessionController c, MushafLines mushaf, int page, bool hide, double fontScale) {
+    int h = Object.hash(hide, fontScale, _pressedAyah, c.showFirstLetter, c.endAyahIndex, c.ayahIndex, c.listening, widget.surah.id);
+    final Set<int> seen = <int>{};
+    for (final MushafLine l in mushaf.page(page)) {
+      for (final MushafSegment s in l.segments) {
+        if (s.surahId != widget.surah.id || s.ayahNumber > c.ayahs.length || !seen.add(s.ayahNumber)) {
+          continue;
+        }
+        final AyahProgress p = c.progressFor(s.ayahNumber - 1);
+        h = Object.hash(h, p.currentWord, p.complete, Object.hashAll(p.statuses), Object.hashAll(p.shakeTokens));
+      }
+    }
+    return h;
+  }
+
   /// One printed page of the mushaf. Ayat of this surah are live words (colours, taps); ayat of a neighbouring surah that
   /// share the printed page are shown dimmed, as in the book.
   Widget _page(BuildContext context, RecitationSessionController c, MushafLines mushaf, int page, bool memorize, double fontScale) {
@@ -304,7 +364,6 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
             final AyahProgress p = c.progressFor(ai);
             final WordStatus st = p.statuses[i];
             final bool isCur = ai == c.ayahIndex && i == p.currentWord && !p.complete;
-            final bool flagged = st == WordStatus.warning || st == WordStatus.incorrect || st == WordStatus.uncertain || st == WordStatus.tajweed;
             return WordChip(
               paper: true,
               fontSize: fontSize,
@@ -315,7 +374,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
               hidden: memorize && (st == WordStatus.pending || st == WordStatus.incorrect || st == WordStatus.uncertain),
               showFirstLetter: c.showFirstLetter,
               shakeToken: p.shakeTokens[i],
-              onTap: flagged ? () => _showWordIssues(context, c, ai, i) : null,
+              onTap: () => _openWord(context, c, ai, i),
             );
           },
           markerBuilder: (BuildContext context, int ayahId, double size) {
@@ -395,75 +454,9 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
     }
   }
 
-  void _showWordIssues(BuildContext context, RecitationSessionController c, int ai, int i) {
-    final AyahProgress prog = c.progressFor(ai);
-    final WordStatus status = prog.statuses[i];
-    final bool isError = status == WordStatus.incorrect;
-    final bool isUncertain = status == WordStatus.uncertain;
-    final bool isTajweed = status == WordStatus.tajweed;
-    final Color accent = isError ? RafiqColors.wordErrorText : RafiqColors.wordUncertainText;
-    final String label = isError ? 'خطأ' : (isTajweed ? 'خطأ في التجويد' : (isUncertain ? 'غير حاسم' : 'تنبيه'));
-    final List<WordIssue> issues = prog.issues[i] ??
-        const <WordIssue>[
-          WordIssue(
-            category: 'ملاحظة',
-            text: 'لاحظنا اختلافًا في نطق هذه الكلمة.',
-            tip: 'أعد قراءتها ببطء ووضوح.',
-          ),
-        ];
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: RafiqColors.surfaceCard,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      builder: (BuildContext sheetContext) {
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: MediaQuery.of(sheetContext).size.height * 0.6),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  const GoldSheetHandle(),
-                  Text(
-                    c.ayahs[ai].words[i].text,
-                    textAlign: TextAlign.center,
-                    style: RafiqText.quran.copyWith(fontSize: 34),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(label, style: RafiqText.caption.copyWith(color: accent, fontWeight: FontWeight.w700)),
-                  ),
-                  const SizedBox(height: 16),
-                  for (int k = 0; k < issues.length; k++) ...<Widget>[
-                    if (k > 0) const Divider(height: 24, color: RafiqColors.goldHairline),
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(issues[k].category, style: RafiqText.caption.copyWith(color: accent, fontWeight: FontWeight.w700)),
-                          const SizedBox(height: 4),
-                          Text(issues[k].text, style: RafiqText.body.copyWith(fontSize: 16, height: 1.6)),
-                          if (issues[k].want != null) _ContrastRow(want: issues[k].want!, got: issues[k].got, gotColor: accent),
-                          const SizedBox(height: 4),
-                          Text(issues[k].tip, style: RafiqText.secondary.copyWith(fontSize: 14, height: 1.6)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
+  /// Any word: why the app judged it so (and the evidence), the objection form, copy. Works while listening and after.
+  void _openWord(BuildContext context, RecitationSessionController c, int ai, int i) {
+    unawaited(showWordSheet(context, snapshot: c.snapshotOf(ai, i), audio: () => c.audioOf(ai)));
   }
 }
 

@@ -172,7 +172,9 @@ class MushafPageLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
+    // Its own layer: while the pages slide past, the page is moved as a picture and is not painted again.
+    return RepaintBoundary(
+      child: LayoutBuilder(
       builder: (BuildContext context, BoxConstraints box) {
         final double width = box.maxWidth - sidePadding * 2;
         final double height = box.maxHeight.isFinite ? box.maxHeight : 640;
@@ -258,6 +260,7 @@ class MushafPageLayout extends StatelessWidget {
           ),
         );
       },
+      ),
     );
   }
 
@@ -584,7 +587,7 @@ class _MushafAyahMedallionState extends State<MushafAyahMedallion> with SingleTi
     if (!widget.isEnd) {
       return settled;
     }
-    return Stack(clipBehavior: Clip.none, children: <Widget>[settled, const Positioned(top: -7, right: -2, child: Icon(Icons.flag_rounded, size: 15, color: MushafPalette.goldDark))]);
+    return Stack(clipBehavior: Clip.none, children: <Widget>[settled, Positioned(top: -7, right: -2, child: Icon(Icons.flag_rounded, size: 15, color: MushafPalette.goldDark))]);
   }
 }
 

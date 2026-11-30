@@ -89,7 +89,7 @@ class MushafPaper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.paperTop, MushafPalette.paperBottom]),
       ),
       child: child,
@@ -106,7 +106,7 @@ class MushafPageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const TextStyle s = TextStyle(fontFamily: 'AmiriQuran', fontSize: 19, color: MushafPalette.ink, height: 1.6);
+    final TextStyle s = TextStyle(fontFamily: 'AmiriQuran', fontSize: 19, color: MushafPalette.ink, height: 1.6);
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
       child: Row(
@@ -175,7 +175,7 @@ class MushafDock extends StatelessWidget {
               _Pill(
                 icon: c.engineAvailable ? Icons.check_circle_rounded : Icons.mic_off_rounded,
                 iconColor: c.engineAvailable ? MushafPalette.okGlow : MushafPalette.doubt,
-                label: !c.engineAvailable ? 'الرصد غير متاح' : (c.hadrEnabled ? 'الرصد نشط • حدر' : 'الرصد نشط'),
+                label: !c.engineAvailable ? 'الرصد غير متاح' : 'الرصد نشط',
               ),
               Expanded(child: SizedBox(height: 30, child: LiveWaveform(levels: c.listening ? c.levels : idle, color: MushafPalette.gold))),
               MicPulseButton(
@@ -272,7 +272,12 @@ class MushafMiniDock extends StatelessWidget {
       child: Row(
         children: <Widget>[
           leading ?? const SizedBox(width: 68),
-          Expanded(child: SizedBox(height: 24, child: LiveWaveform(levels: c.listening ? c.levels : idle, color: MushafPalette.gold))),
+          Expanded(
+            child: ListenableBuilder(
+              listenable: c.levelTick,
+              builder: (BuildContext context, Widget? _) => SizedBox(height: 24, child: LiveWaveform(levels: c.listening ? c.levels : idle, color: MushafPalette.gold)),
+            ),
+          ),
           Column(
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
@@ -289,7 +294,12 @@ class MushafMiniDock extends StatelessWidget {
               Text(micWord, maxLines: 1, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12, height: 1.2, fontWeight: FontWeight.w800, color: MushafPalette.goldLight)),
             ],
           ),
-          Expanded(child: SizedBox(height: 24, child: LiveWaveform(levels: c.listening ? c.levels.reversed.toList() : idle, color: MushafPalette.gold))),
+          Expanded(
+            child: ListenableBuilder(
+              listenable: c.levelTick,
+              builder: (BuildContext context, Widget? _) => SizedBox(height: 24, child: LiveWaveform(levels: c.listening ? c.levels.reversed.toList() : idle, color: MushafPalette.gold)),
+            ),
+          ),
           trailing ?? const SizedBox(width: 68),
         ],
       ),
@@ -407,24 +417,16 @@ void showRecitationSettings(BuildContext context, RecitationSessionController co
                     activeThumbColor: MushafPalette.greenMid,
                     value: controller.tajweedEnabled,
                     onChanged: controller.setTajweedEnabled,
-                    title: const Text('رصد أحكام التجويد', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),
-                    subtitle: Text(controller.tajweedEnabled ? 'مفعّل: الحروف والحركات والأحكام' : 'متوقف: الحروف والحركات فقط', style: const TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeThumbColor: MushafPalette.greenMid,
-                    value: controller.hadrEnabled,
-                    onChanged: controller.setHadrEnabled,
-                    title: const Text('حدر', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),
-                    subtitle: Text(controller.hadrEnabled ? 'مفعّل: تُرصد الحروف والكلمات فقط (حذف وتكرار وإبدال)' : 'للقراءة السريعة جدًا. متوقف: الوضع العادي', style: const TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
+                    title: Text('رصد أحكام التجويد', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),
+                    subtitle: Text(controller.tajweedEnabled ? 'مفعّل: الحروف والحركات والشدّة وأحكام التجويد' : 'متوقف: لا تُرصد أحكام التجويد (المدّ والغنّة والإخفاء والقلقلة…) فقط؛ الحروف والحركات والشدّة والسكون تبقى مرصودة بدقتها', style: TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     activeThumbColor: MushafPalette.greenMid,
                     value: controller.sfxEnabled,
                     onChanged: controller.setSfxEnabled,
-                    title: const Text('أصوات التطبيق', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),
-                    subtitle: Text(controller.sfxEnabled ? 'مفعّلة: صوت للميكروفون وصوت عند الخطأ (أخطاء التجويد صامتة)' : 'متوقفة: لا أصوات', style: const TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
+                    title: Text('أصوات التطبيق', style: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: MushafPalette.ink)),
+                    subtitle: Text(controller.sfxEnabled ? 'مفعّلة: صوت للميكروفون وصوت عند الخطأ (أخطاء التجويد صامتة)' : 'متوقفة: لا أصوات', style: TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk)),
                   ),
                 ],
               ),

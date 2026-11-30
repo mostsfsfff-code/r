@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/theme/app_theme.dart';
+import 'core/theme/dark_mode.dart';
 import 'features/welcome/welcome_screen.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AppDarkMode.load(); // the app opens in the mode it was left in
   runApp(const ProviderScope(child: RafiqApp()));
 }
 
@@ -13,19 +16,23 @@ class RafiqApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'رَفِيق',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
-      themeMode: ThemeMode.light,
-      builder: (BuildContext context, Widget? child) {
-        return Directionality(
-          textDirection: TextDirection.rtl,
-          child: child ?? const SizedBox.shrink(),
-        );
-      },
-      home: const WelcomeScreen(),
+    // Day or night: the palettes read [AppDarkMode] when a theme is built, so the theme is rebuilt whenever the mode changes.
+    return ValueListenableBuilder<bool>(
+      valueListenable: AppDarkMode.notifier,
+      builder: (BuildContext context, bool dark, Widget? _) => MaterialApp(
+        title: 'رَفِيق',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: ThemeMode.light, // both themes are the same: the palette itself switches
+        builder: (BuildContext context, Widget? child) {
+          return Directionality(
+            textDirection: TextDirection.rtl,
+            child: child ?? const SizedBox.shrink(),
+          );
+        },
+        home: const WelcomeScreen(),
+      ),
     );
   }
 }

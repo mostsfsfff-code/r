@@ -67,7 +67,7 @@ class _Heading extends StatelessWidget {
         children: <Widget>[
           Container(width: 3, height: 18, decoration: BoxDecoration(color: RafiqColors.goldPrimary, borderRadius: BorderRadius.circular(2))),
           const SizedBox(width: 10),
-          Text(text, style: const TextStyle(fontFamily: 'Amiri', fontSize: 22, fontWeight: FontWeight.w700, color: RafiqColors.goldHeadingSolid)),
+          Text(text, style: TextStyle(fontFamily: 'Amiri', fontSize: 22, fontWeight: FontWeight.w700, color: RafiqColors.goldHeadingSolid)),
         ],
       ),
     );
@@ -148,15 +148,15 @@ class _AssetNoticeCardState extends State<_AssetNoticeCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(widget.caption, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 14, height: 1.6, color: RafiqColors.textPrimary)),
+          Text(widget.caption, style: TextStyle(fontFamily: 'Tajawal', fontSize: 14, height: 1.6, color: RafiqColors.textPrimary)),
           const SizedBox(height: 12),
-          const Divider(height: 1, color: RafiqColors.goldHairline),
+          Divider(height: 1, color: RafiqColors.goldHairline),
           const SizedBox(height: 12),
           FutureBuilder<String>(
             future: _text,
             builder: (BuildContext context, AsyncSnapshot<String> snap) {
               if (snap.hasError) {
-                return const Text('تعذّر تحميل الإشعار.', style: TextStyle(color: RafiqColors.wordErrorText));
+                return Text('تعذّر تحميل الإشعار.', style: TextStyle(color: RafiqColors.wordErrorText));
               }
               if (!snap.hasData) {
                 return const SizedBox(height: 120);
@@ -173,9 +173,9 @@ class _AssetNoticeCardState extends State<_AssetNoticeCard> {
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Row(
                   children: <Widget>[
-                    const Icon(Icons.copy_rounded, size: 16, color: RafiqColors.goldPrimary),
+                    Icon(Icons.copy_rounded, size: 16, color: RafiqColors.goldPrimary),
                     const SizedBox(width: 8),
-                    Text('${l.label}: ', style: const TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, color: RafiqColors.textMuted)),
+                    Text('${l.label}: ', style: TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, color: RafiqColors.textMuted)),
                     Expanded(
                       child: Directionality(
                         textDirection: TextDirection.ltr,
@@ -212,10 +212,10 @@ class _FontCard extends StatelessWidget {
               Expanded(
                 child: Directionality(
                   textDirection: TextDirection.ltr,
-                  child: Text(name, textAlign: TextAlign.left, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 16, fontWeight: FontWeight.w800, color: RafiqColors.textPrimary)),
+                  child: Text(name, textAlign: TextAlign.left, style: TextStyle(fontFamily: 'Tajawal', fontSize: 16, fontWeight: FontWeight.w800, color: RafiqColors.textPrimary)),
                 ),
               ),
-              Text(role, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: RafiqColors.textMuted)),
+              Text(role, style: TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: RafiqColors.textMuted)),
             ],
           ),
           const SizedBox(height: 10),

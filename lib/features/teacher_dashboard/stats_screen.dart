@@ -42,7 +42,7 @@ class StatsScreen extends ConsumerWidget {
         },
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (Object error, StackTrace stack) =>
-            const Center(child: Text('تعذّر تحميل الإحصائيات.', style: RafiqText.secondary)),
+            Center(child: Text('تعذّر تحميل الإحصائيات.', style: RafiqText.secondary)),
       )),
     );
   }

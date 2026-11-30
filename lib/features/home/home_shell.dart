@@ -86,7 +86,7 @@ class _TabBar extends StatelessWidget {
     final double bottom = MediaQuery.of(context).padding.bottom;
     final double x = -1 + (2 * index + 1) * 2 / _tabs.length;
     return DecoratedBox(
-      decoration: const BoxDecoration(color: RafiqColors.surfaceCardElevated),
+      decoration: BoxDecoration(color: RafiqColors.surfaceCardElevated),
       child: Stack(
         children: <Widget>[
           const Positioned(left: 0, right: 0, top: 0, height: 5, child: CustomPaint(painter: MushafDoubleRulePainter(fromTop: true))),

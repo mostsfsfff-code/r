@@ -120,7 +120,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    const FadeSlideIn(
+                    FadeSlideIn(
                       child: BreathingGlow(
                         color: RafiqColors.goldPrimary,
                         radius: 22,
@@ -174,7 +174,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                       const SizedBox(height: 16),
                       TextButton(
                         onPressed: _goHome,
-                        child: const Text(
+                        child: Text(
                           'متابعة بدون التصحيح الصوتي',
                           maxLines: 1,
                           style: TextStyle(color: RafiqColors.inkGreenSoft, fontWeight: FontWeight.w700),
@@ -238,7 +238,7 @@ class _ErrorCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          const Text('لم يكتمل التجهيز', textAlign: TextAlign.center, style: RafiqText.surahTitle),
+          Text('لم يكتمل التجهيز', textAlign: TextAlign.center, style: RafiqText.surahTitle),
           const SizedBox(height: 8),
           Text(message, textAlign: TextAlign.center, style: RafiqText.secondary),
           if (technical != null) TechnicalDetails(details: technical!),

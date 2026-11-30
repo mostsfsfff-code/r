@@ -15,6 +15,11 @@ import 'mushaf_page_layout.dart';
 /// Nearest pages first; the work stops by itself when [stillWanted] says the reader has moved far away.
 Future<void> prefetchPagesAround(BuildContext context, int page, {int radius = 3, bool Function()? stillWanted}) async {
   final ProviderContainer container = ProviderScope.containerOf(context, listen: false);
+  // Not while the page is still sliding: the swipe and this work would share the same frames.
+  await Future<void>.delayed(const Duration(milliseconds: 120));
+  if (stillWanted != null && !stillWanted()) {
+    return;
+  }
   final List<int> order = <int>[
     for (int d = 1; d <= radius; d++) ...<int>[page + d, page - d],
   ].where((int p) => p >= 1 && p <= MushafPages.pageCount).toList();
@@ -32,13 +37,15 @@ Future<void> prefetchPagesAround(BuildContext context, int page, {int radius = 3
   }
 }
 
-/// Measures [words] for the page layout in slices of 24, yielding to the UI between them.
+/// Measures [words] for the page layout in slices that never hold the UI thread for more than ~2.5 ms: after each slice it waits
+/// for the frame in progress to be drawn, so a swipe in progress keeps its 60 frames a second.
 Future<void> warmWordWidths(Iterable<String> words) async {
-  int n = 0;
+  final Stopwatch sw = Stopwatch()..start();
   for (final String w in words) {
     measureMushafWord(w);
-    if (++n % 24 == 0) {
-      await Future<void>.delayed(const Duration(milliseconds: 2));
+    if (sw.elapsedMicroseconds > 2500) {
+      await WidgetsBinding.instance.endOfFrame;
+      sw.reset();
     }
   }
 }

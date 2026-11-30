@@ -106,7 +106,7 @@ class _MistakeLogScreenState extends ConsumerState<MistakeLogScreen> {
                       ),
                       const SizedBox(height: 10),
                       if (shown.isEmpty)
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.only(top: 40),
                           child: Center(child: Text('لا شيء في هذا القسم.', style: TextStyle(fontFamily: 'Tajawal', color: MushafPalette.mutedInk))),
                         )
@@ -173,7 +173,7 @@ class _FilterBar extends StatelessWidget {
             duration: const Duration(milliseconds: 180),
             padding: const EdgeInsets.symmetric(vertical: 9),
             decoration: BoxDecoration(
-              color: on ? MushafPalette.greenDeep : MushafPalette.white.withValues(alpha: 0.4),
+              color: on ? MushafPalette.greenDeep : MushafPalette.paperCard.withValues(alpha: 0.4),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: on ? MushafPalette.gold : MushafPalette.goldDark.withValues(alpha: 0.45)),
             ),
@@ -239,7 +239,7 @@ class _PageLine extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
       child: Row(
         children: <Widget>[
-          Text('صفحة ${toArabicDigits(page)}', style: const TextStyle(fontFamily: 'Tajawal', fontSize: 13, fontWeight: FontWeight.w800, color: MushafPalette.goldDark)),
+          Text('صفحة ${toArabicDigits(page)}', style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, fontWeight: FontWeight.w800, color: MushafPalette.goldDark)),
           const SizedBox(width: 10),
           Expanded(child: Container(height: 1, color: MushafPalette.goldDark.withValues(alpha: 0.35))),
         ],
@@ -276,7 +276,7 @@ class MistakeTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Material(
-        color: MushafPalette.white.withValues(alpha: 0.5),
+        color: MushafPalette.paperCard.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -301,11 +301,11 @@ class MistakeTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(mistakeLabel(entry.ruleType), style: const TextStyle(fontFamily: 'Tajawal', fontSize: 15, fontWeight: FontWeight.w800, color: MushafPalette.ink)),
+                      Text(mistakeLabel(entry.ruleType), style: TextStyle(fontFamily: 'Tajawal', fontSize: 15, fontWeight: FontWeight.w800, color: MushafPalette.ink)),
                       const SizedBox(height: 2),
                       Text(
                         'الآية ${toArabicDigits(entry.ayahNumber)}${page == 0 ? '' : ' • صفحة ${toArabicDigits(page)}'}',
-                        style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: MushafPalette.mutedInk),
+                        style: TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: MushafPalette.mutedInk),
                       ),
                     ],
                   ),
@@ -319,7 +319,7 @@ class MistakeTile extends StatelessWidget {
                       child: Text('×${toArabicDigits(entry.count)}', style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, fontWeight: FontWeight.w800, color: MushafPalette.goldLight)),
                     ),
                     const SizedBox(height: 4),
-                    Text(_when(entry.lastAt), style: const TextStyle(fontFamily: 'Tajawal', fontSize: 11.5, color: MushafPalette.mutedInk)),
+                    Text(_when(entry.lastAt), style: TextStyle(fontFamily: 'Tajawal', fontSize: 11.5, color: MushafPalette.mutedInk)),
                   ],
                 ),
               ],
@@ -336,7 +336,7 @@ class _Empty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Padding(
         padding: EdgeInsets.all(32),
         child: Column(

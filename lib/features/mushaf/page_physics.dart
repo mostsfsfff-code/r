@@ -9,9 +9,10 @@ class MushafPagePhysics extends PageScrollPhysics {
   @override
   MushafPagePhysics applyTo(ScrollPhysics? ancestor) => MushafPagePhysics(parent: buildParent(ancestor));
 
+  // Critically damped and stiff enough to settle in about a third of a second: a page turn that lingers feels "stuck".
   @override
-  SpringDescription get spring => const SpringDescription(mass: 0.55, stiffness: 78, damping: 11.5);
+  SpringDescription get spring => const SpringDescription(mass: 0.5, stiffness: 140, damping: 16.8);
 
   @override
-  double get minFlingVelocity => 90;
+  double get minFlingVelocity => 60;
 }

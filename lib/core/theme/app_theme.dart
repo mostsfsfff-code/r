@@ -1,29 +1,30 @@
 import 'package:flutter/material.dart';
 
 import 'app_motion.dart';
+import 'dark_mode.dart';
 import 'rafiq_colors.dart';
 
 /// Semantic colors used for live recitation feedback (aliases of the locked tokens in `rafiq_colors.dart`).
 class AppColors {
   AppColors._();
 
-  static const Color correct = RafiqColors.wordCorrectText;
-  static const Color correctSoft = RafiqColors.wordCorrectBg;
-  static const Color warning = RafiqColors.wordUncertainText;
-  static const Color warningSoft = RafiqColors.wordUncertainBg;
-  static const Color error = RafiqColors.wordErrorText;
-  static const Color errorSoft = RafiqColors.wordErrorBg;
-  static const Color gold = RafiqColors.goldPrimary;
+  static Color get correct => RafiqColors.wordCorrectText;
+  static Color get correctSoft => RafiqColors.wordCorrectBg;
+  static Color get warning => RafiqColors.wordUncertainText;
+  static Color get warningSoft => RafiqColors.wordUncertainBg;
+  static Color get error => RafiqColors.wordErrorText;
+  static Color get errorSoft => RafiqColors.wordErrorBg;
+  static Color get gold => RafiqColors.goldPrimary;
   static const Color goldBright = RafiqColors.goldLight;
-  static const Color emeraldDeep = RafiqColors.bgDeepEmerald;
+  static Color get emeraldDeep => RafiqColors.bgDeepEmerald;
 }
 
 /// One theme only: "Manuscript" (parchment, ink-green and antique gold), the look of the printed mushaf.
 class AppTheme {
   AppTheme._();
 
-  static const ColorScheme _scheme = ColorScheme(
-    brightness: Brightness.light,
+  static ColorScheme get _scheme => ColorScheme(
+    brightness: AppDarkMode.isDark ? Brightness.dark : Brightness.light,
     primary: RafiqColors.inkGreenSoft,
     onPrimary: RafiqColors.onInk,
     primaryContainer: RafiqColors.surfaceCardElevated,
@@ -69,7 +70,7 @@ class AppTheme {
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         foregroundColor: scheme.onSurface,
-        titleTextStyle: const TextStyle(
+        titleTextStyle: TextStyle(
           fontFamily: 'Amiri',
           fontWeight: FontWeight.w700,
           fontSize: 24,
@@ -81,7 +82,7 @@ class AppTheme {
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: RafiqColors.goldHairline),
+          side: BorderSide(color: RafiqColors.goldHairline),
         ),
         color: RafiqColors.surfaceCard,
       ),
@@ -89,19 +90,19 @@ class AppTheme {
         backgroundColor: RafiqColors.surfaceCardElevated,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
-          side: const BorderSide(color: RafiqColors.goldHairline),
+          side: BorderSide(color: RafiqColors.goldHairline),
         ),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: RafiqColors.surfaceCardElevated,
-        side: const BorderSide(color: RafiqColors.goldHairline),
-        labelStyle: const TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, color: RafiqColors.textPrimary),
+        side: BorderSide(color: RafiqColors.goldHairline),
+        labelStyle: TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, color: RafiqColors.textPrimary),
         shape: const StadiumBorder(),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: RafiqColors.inkGreenSoft,
-          side: const BorderSide(color: RafiqColors.inkGreenSoft, width: 1.3),
+          side: BorderSide(color: RafiqColors.inkGreenSoft, width: 1.3),
           minimumSize: const Size(64, 52),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
@@ -109,7 +110,7 @@ class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(foregroundColor: RafiqColors.inkGreenSoft),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
+      bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: RafiqColors.surfaceCard,
         modalBackgroundColor: RafiqColors.surfaceCard,
         showDragHandle: false,
@@ -121,7 +122,7 @@ class AppTheme {
         contentTextStyle: const TextStyle(fontFamily: 'Tajawal', fontSize: 15, color: RafiqColors.onInk),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: RafiqColors.goldPrimary),
+          side: BorderSide(color: RafiqColors.goldPrimary),
         ),
       ),
       switchTheme: SwitchThemeData(
@@ -129,7 +130,7 @@ class AppTheme {
         trackColor: WidgetStateProperty.resolveWith<Color>((Set<WidgetState> st) => st.contains(WidgetState.selected) ? RafiqColors.inkGreenSoft : RafiqColors.progressTrack),
         trackOutlineColor: WidgetStateProperty.all<Color>(RafiqColors.goldHairline),
       ),
-      sliderTheme: const SliderThemeData(
+      sliderTheme: SliderThemeData(
         activeTrackColor: RafiqColors.inkGreenSoft,
         inactiveTrackColor: RafiqColors.progressTrack,
         thumbColor: RafiqColors.goldPrimary,
@@ -143,7 +144,7 @@ class AppTheme {
           backgroundColor: RafiqColors.inkGreen,
           foregroundColor: RafiqColors.onInk,
           minimumSize: const Size(64, 52),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: RafiqColors.goldPrimary)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: RafiqColors.goldPrimary)),
           textStyle: const TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w600,
@@ -174,15 +175,15 @@ class AppTheme {
         fillColor: RafiqColors.surfaceCard,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: RafiqColors.goldHairline),
+          borderSide: BorderSide(color: RafiqColors.goldHairline),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: RafiqColors.goldHairline),
+          borderSide: BorderSide(color: RafiqColors.goldHairline),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: RafiqColors.inkGreenSoft, width: 1.6),
+          borderSide: BorderSide(color: RafiqColors.inkGreenSoft, width: 1.6),
         ),
       ),
     );
