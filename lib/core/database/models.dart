@@ -156,3 +156,7 @@ class StatsSnapshot {
   double? get wordAccuracy =>
       wordsChecked == 0 ? null : wordsCorrect / wordsChecked;
 }
+
+
+/// The step a session open is on right now. When opening takes too long the screens show it, so a hang names its own cause.
+String openStage = '';

@@ -109,7 +109,9 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
     }
     setState(() => _busy = true);
     try {
+      openStage = 'فتح قاعدة البيانات';
       final List<Ayah> ayahs = await ref.read(surahAyahsProvider(surah.id).future).timeout(const Duration(seconds: 30));
+      openStage = 'فتح شاشة الجلسة';
       if (!mounted) {
         return;
       }
@@ -123,7 +125,7 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
       ref.invalidate(statsProvider);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[const Text('تعذّر فتح الجلسة. أعد المحاولة.'), Directionality(textDirection: TextDirection.ltr, child: Text('$e', maxLines: 3, overflow: TextOverflow.ellipsis))])));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[const Text('تعذّر فتح الجلسة عند: $openStage'), Directionality(textDirection: TextDirection.ltr, child: Text('$e', maxLines: 3, overflow: TextOverflow.ellipsis))])));
       }
     } finally {
       if (mounted) {

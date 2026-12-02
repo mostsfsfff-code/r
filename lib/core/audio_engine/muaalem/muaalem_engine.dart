@@ -328,8 +328,9 @@ class MuaalemEngine {
         });
     // First launch on this device = the workers auto-tune (measure thread counts). They must do it one after the other,
     // otherwise each measures the other's load. Later launches load the cached choice and start in parallel as before.
-    final bool tuneSerial = !MuaalemModel.hasTuneCache(modelPath, 'live') && Platform.environment['RAFIQ_NO_TUNE'] != '1';
-    Future<void>? verifyStart = tuneSerial ? null : startVerify();
+    // 0.7.2: no measuring at start-up any more (it ran inside the 120 s start window, so a slow phone could time out and then
+    // time out again on every retry because the result was only cached once it finished). Both workers start in parallel.
+    Future<void>? verifyStart = startVerify();
     try {
       await _spawn(
         live,
@@ -338,7 +339,6 @@ class MuaalemEngine {
         qpsGzip: qpsGzip,
         threads: cores >= 6 ? 2 : 1,
       );
-      verifyStart ??= startVerify();
     } catch (_) {
       live.kill();
       verify.kill();
@@ -1745,9 +1745,11 @@ Future<void> _workerMain(List<Object?> args) async {
     final bool verifyRole = args.length > 4 && args[4] == 'verify';
     final int threads = args.length > 5 ? args[5]! as int : 0;
     final bool noTune = Platform.environment['RAFIQ_NO_TUNE'] == '1'; // desktop test rigs (stub ORT): measuring them is meaningless
-    final MuaalemModel model = noTune
-        ? MuaalemModel.open(args[1]! as String, threads: threads)
-        : MuaalemModel.openTuned(args[1]! as String, role: verifyRole ? 'verify' : 'live');
+    final String role = verifyRole ? 'verify' : 'live';
+    // A cached measurement from an earlier build is still honoured; otherwise the plain, fast heuristic is used.
+    final MuaalemModel model = (!noTune && MuaalemModel.hasTuneCache(args[1]! as String, role))
+        ? MuaalemModel.openTuned(args[1]! as String, role: role, allowTune: false)
+        : MuaalemModel.open(args[1]! as String, threads: threads);
     final int warm = model.warmUp();
     final double rho = model.benchmarkRho();
     worker = _Worker(out, model, fbank, qps, fullContextRole: verifyRole, rho: rho);

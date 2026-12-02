@@ -20,7 +20,9 @@ class WordsInBackground(unittest.TestCase):
         self.assertIn("_building[surahId] ??=", DB)
         self.assertIn("Future<void> warmAllWords()", DB)
         self.assertIn("_closing = true;", DB)
-        self.assertIn("db.warmAllWords", PROV)
+        # 0.7.2: opening a session no longer depends on a database write or a background warm-up
+        self.assertNotIn("db.warmAllWords", PROV)
+        self.assertIn("_persistWords", DB)
 
     def test_the_isolate_function_uses_only_pure_dart(self):
         for f in ("arabic_text.dart", "tajweed_analyzer.dart", "phonetic_script_builder.dart", "tajweed_rule.dart"):

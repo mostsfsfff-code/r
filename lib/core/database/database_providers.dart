@@ -1,4 +1,3 @@
-import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,9 +12,7 @@ import 'rafiq_database.dart';
 final databaseProvider = FutureProvider<RafiqDatabase>((ref) async {
   final RafiqDatabase db = RafiqDatabase();
   await db.open();
-  // A little after the app is up, and in the background: build the words of every surah, so that opening a surah (or the
-  // recitation moving to another one) never waits for them.
-  unawaited(Future<void>.delayed(const Duration(seconds: 10), db.warmAllWords));
+  // No background warm-up of every surah: it competed with the user's own request for CPU and for the database.
   ref.onDispose(() {
     db.close();
   });

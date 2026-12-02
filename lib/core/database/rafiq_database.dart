@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
@@ -303,15 +304,26 @@ ORDER BY s.id ASC
     }).toList();
   }
 
+  /// Words already built per surah, kept for the life of the app: reopening a surah costs nothing.
+  final Map<int, List<Ayah>> _ayahsWithWords = <int, List<Ayah>>{};
+
+  /// The ayat of a surah WITH their words. The words are read if stored; otherwise they are built in a background isolate
+  /// and returned straight away. Storing them is a best-effort write that happens AFTER the answer, so opening a session
+  /// never waits for (or fails because of) a database write or another build.
   Future<List<Ayah>> getAyahsWithWords(int surahId) async {
+    final List<Ayah>? cached = _ayahsWithWords[surahId];
+    if (cached != null) {
+      return cached;
+    }
     final Database db = _requireDb();
-    await _ensureWords(db, surahId);
+    openStage = 'قراءة نصوص السورة';
     final List<Map<String, Object?>> ayahRows = await db.query(
       'ayahs',
       where: 'surah_id = ?',
       whereArgs: <Object?>[surahId],
       orderBy: 'ayah_number ASC',
     );
+    openStage = 'قراءة الكلمات المخزّنة';
     final List<Map<String, Object?>> wordRows = await db.rawQuery(
       '''
 SELECT w.ayah_id, w.position, w.text, w.phonemes, w.rules
@@ -322,9 +334,25 @@ ORDER BY w.ayah_id ASC, w.position ASC
 ''',
       <Object?>[surahId],
     );
-
+    List<Map<String, Object?>> source = wordRows;
+    if (wordRows.isEmpty) {
+      openStage = 'بناء كلمات السورة (أول مرة)';
+      final List<List<Object?>> input = <List<Object?>>[
+        for (final Map<String, Object?> row in ayahRows) <Object?>[row['id'], row['text']],
+      ];
+      List<Map<String, Object?>> built;
+      try {
+        built = await Isolate.run(() => buildWordRows(input)).timeout(const Duration(seconds: 25));
+      } catch (_) {
+        openStage = 'بناء كلمات السورة (بديل)';
+        built = buildWordRows(input);
+      }
+      source = built;
+      unawaited(_persistWords(db, built));
+    }
+    openStage = 'تجميع الآيات';
     final Map<int, List<AyahWord>> byAyah = <int, List<AyahWord>>{};
-    for (final Map<String, Object?> row in wordRows) {
+    for (final Map<String, Object?> row in source) {
       final int ayahId = row['ayah_id'] as int;
       byAyah.putIfAbsent(ayahId, () => <AyahWord>[]).add(
             AyahWord(
@@ -335,8 +363,7 @@ ORDER BY w.ayah_id ASC, w.position ASC
             ),
           );
     }
-
-    return ayahRows.map((Map<String, Object?> row) {
+    final List<Ayah> result = ayahRows.map((Map<String, Object?> row) {
       final int id = row['id'] as int;
       return Ayah(
         id: id,
@@ -346,6 +373,20 @@ ORDER BY w.ayah_id ASC, w.position ASC
         words: byAyah[id] ?? const <AyahWord>[],
       );
     }).toList();
+    _ayahsWithWords[surahId] = result;
+    return result;
+  }
+
+  Future<void> _persistWords(Database db, List<Map<String, Object?>> rows) async {
+    try {
+      final Batch batch = db.batch();
+      for (final Map<String, Object?> row in rows) {
+        batch.insert('words', row, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+      await batch.commit(noResult: true);
+    } catch (_) {
+      // best effort: the words are rebuilt next time
+    }
   }
 
   /// ayah id -> mastery (0-100) for the given surah.

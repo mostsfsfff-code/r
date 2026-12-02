@@ -78,7 +78,9 @@ class _MemorizeSetupScreenState extends ConsumerState<MemorizeSetupScreen> {
     }
     setState(() => _starting = true);
     try {
-      final List<Ayah> ayahs = await ref.read(surahAyahsProvider(s.id).future);
+      openStage = 'فتح قاعدة البيانات';
+      final List<Ayah> ayahs = await ref.read(surahAyahsProvider(s.id).future).timeout(const Duration(seconds: 30));
+      openStage = 'فتح شاشة الحفظ';
       if (!mounted) {
         return;
       }
@@ -90,6 +92,10 @@ class _MemorizeSetupScreenState extends ConsumerState<MemorizeSetupScreen> {
       ref.invalidate(surahMasteryProvider(s.id));
       ref.invalidate(surahOverviewsProvider);
       ref.invalidate(statsProvider);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[Text('تعذّر بدء الحفظ عند: $openStage'), Directionality(textDirection: TextDirection.ltr, child: Text('$e', maxLines: 3, overflow: TextOverflow.ellipsis))])));
+      }
     } finally {
       if (mounted) {
         setState(() => _starting = false);
