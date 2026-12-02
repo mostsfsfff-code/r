@@ -330,7 +330,7 @@ class MuaalemEngine {
     // otherwise each measures the other's load. Later launches load the cached choice and start in parallel as before.
     // 0.7.2: no measuring at start-up any more (it ran inside the 120 s start window, so a slow phone could time out and then
     // time out again on every retry because the result was only cached once it finished). Both workers start in parallel.
-    Future<void>? verifyStart = startVerify();
+    final Future<void> verifyStart = startVerify();
     try {
       await _spawn(
         live,
