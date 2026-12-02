@@ -10,6 +10,8 @@ import '../../core/profile/user_profile.dart';
 import '../../core/tajweed/arabic_text.dart';
 import '../onboarding/profile_widgets.dart';
 import 'licenses_screen.dart';
+import '../../core/theme/rafiq_loader.dart';
+import '../../core/theme/app_motion.dart';
 
 /// "حسابي": goals, daily minutes and reminders can be changed at any time.
 class SettingsScreen extends ConsumerWidget {
@@ -82,10 +84,10 @@ class SettingsScreen extends ConsumerWidget {
         ],
       ),
       body: RafiqBackground(child: profile == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: RafiqLoader())
           : ListView(
               padding: const EdgeInsets.all(16),
-              children: <Widget>[
+              children: staggerIn(<Widget>[
                 Card(
                   elevation: 0,
                   color: scheme.primaryContainer,
@@ -188,7 +190,7 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 16),
-              ],
+              ]),
             )),
     );
   }

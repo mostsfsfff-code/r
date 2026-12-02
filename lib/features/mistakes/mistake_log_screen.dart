@@ -10,6 +10,8 @@ import '../../core/tajweed/mistake_kinds.dart';
 import '../../core/theme/mushaf_palette.dart';
 import '../memorize_engine/widgets/mushaf_chrome.dart';
 import '../mushaf/surah_screen.dart';
+import '../../core/theme/rafiq_loader.dart';
+import '../../core/theme/app_motion.dart';
 
 /// Opens "سجل أخطائي" (from the mushaf index and from the recitation screen).
 Future<void> openMistakeLog(BuildContext context) {
@@ -89,7 +91,7 @@ class _MistakeLogScreenState extends ConsumerState<MistakeLogScreen> {
           Expanded(
             child: MushafPaper(
               child: entries.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
+                loading: () => const Center(child: RafiqLoader()),
                 error: (Object e, StackTrace s) => const Center(child: Text('تعذّر تحميل السجل.')),
                 data: (List<MistakeEntry> _) {
                   if (all.isEmpty) {
@@ -98,7 +100,7 @@ class _MistakeLogScreenState extends ConsumerState<MistakeLogScreen> {
                   final List<MistakeEntry> shown = all.where(_matches).toList();
                   return ListView(
                     padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
-                    children: <Widget>[
+                    children: staggerIn(<Widget>[
                       _FilterBar(
                         value: _filter,
                         counts: <int>[all.length, pronCount, tajCount],
@@ -112,7 +114,7 @@ class _MistakeLogScreenState extends ConsumerState<MistakeLogScreen> {
                         )
                       else
                         ..._grouped(context, shown, pages, names),
-                    ],
+                    ]),
                   );
                 },
               ),

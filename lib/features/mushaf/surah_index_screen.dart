@@ -16,11 +16,27 @@ import '../memorize_guide/memorize_setup_screen.dart';
 import '../mistakes/mistake_log_screen.dart';
 import 'surah_list.dart';
 import 'surah_screen.dart';
+import '../../core/theme/rafiq_loader.dart';
 
 final lastReadProvider = FutureProvider.autoDispose<int?>((ref) => LastRead.load());
 
 /// The Mushaf tab: the index of all 114 surahs with text search (surah names and ayah text), and a card that returns to
 /// the page where the reader stopped.
+/// A warm line under the title, by the time of the day: the app greets the reader instead of just listing what it holds.
+String _warmSubtitle() {
+  final int h = DateTime.now().hour;
+  if (h >= 4 && h < 11) {
+    return 'صباح النور • ابدأ يومك بآياتٍ من كتاب الله';
+  }
+  if (h >= 11 && h < 15) {
+    return 'طاب يومك • خذ لنفسك لحظةً مع القرآن';
+  }
+  if (h >= 15 && h < 19) {
+    return 'مساؤك طمأنينة • وِردُك اليوم بانتظارك';
+  }
+  return 'ليلتك سكينة • اختم يومك بآياتٍ تُنيرها';
+}
+
 class SurahIndexScreen extends ConsumerWidget {
   const SurahIndexScreen({super.key});
 
@@ -45,7 +61,7 @@ class SurahIndexScreen extends ConsumerWidget {
           MushafHeader(
             surahName: 'المصحف الشريف',
             bannerPrefix: '',
-            subtitle: 'مصحف المدينة • ٦٠٤ صفحة • ١١٤ سورة',
+            subtitle: _warmSubtitle(),
             actions: <Widget>[MushafHeaderAction(icon: Icons.school_rounded, tooltip: 'هيا نحفظ معاً', onPressed: () => openMemorizeSetup(context)), MushafHeaderAction(icon: Icons.fact_check_outlined, tooltip: 'سجل أخطائي', onPressed: () => openMistakeLog(context)), MushafHeaderAction(icon: Icons.verified_outlined, tooltip: 'عن دقة التصحيح', onPressed: () => showAccuracySheet(context)), MushafHeaderAction(icon: AppDarkMode.isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded, tooltip: AppDarkMode.isDark ? 'الوضع النهاري' : 'الوضع الليلي', onPressed: AppDarkMode.toggle)],
           ),
           Expanded(
@@ -68,7 +84,7 @@ class SurahIndexScreen extends ConsumerWidget {
                     onSelectAyah: (Ayah a) => _open(context, ref, pages?.pageOf(a.surahId, a.number) ?? 1, highlightAyahId: a.id),
                   );
                 },
-                loading: () => const Center(child: CircularProgressIndicator()),
+                loading: () => const Center(child: RafiqLoader()),
                 error: (Object e, StackTrace s) => const Center(child: Text('تعذّر تحميل السور.')),
               ),
             ),

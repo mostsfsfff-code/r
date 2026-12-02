@@ -31,6 +31,7 @@ import '../mushaf/page_physics.dart';
 import '../mushaf/page_prefetch.dart';
 import '../mushaf/mushaf_reader_frame.dart';
 import '../mistakes/mistakes_here.dart';
+import '../../core/theme/rafiq_loader.dart';
 
 /// Shared screen for the two modes:
 ///  - [EvaluationMode.recite]: live recitation and correction;
@@ -143,7 +144,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
     final MushafPages? pages = ref.watch(mushafPagesProvider).value;
     final MushafLines? mushaf = ref.watch(mushafLinesProvider).value;
     if (pages == null || mushaf == null) {
-      return Scaffold(backgroundColor: MushafPalette.paperBottom, body: Center(child: CircularProgressIndicator()));
+      return Scaffold(backgroundColor: MushafPalette.paperBottom, body: Center(child: RafiqLoader()));
     }
     if (_pager == null) {
       _firstPage = pages.pageOf(widget.surah.id, 1);
@@ -331,7 +332,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
       builder: (BuildContext context, WidgetRef ref, Widget? _) {
         final List<Ayah>? extra = hasForeign ? ref.watch(pageAyahsProvider(page)).value : const <Ayah>[];
         if (extra == null) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: RafiqLoader());
         }
         final Map<int, List<String>> words = <int, List<String>>{};
         for (final Ayah a in extra) {

@@ -10,6 +10,7 @@ import '../../core/theme/mushaf_ornaments.dart';
 import '../../core/theme/mushaf_palette.dart';
 import 'ayah_search.dart';
 import 'surah_search.dart';
+import '../../core/theme/rafiq_loader.dart';
 
 /// Search field + the 114 surahs, on the parchment page. Typing searches the surah names AND the text of every ayah:
 /// «الرحمن» lists every ayah that has the word, each with its surah, number and mushaf page.
@@ -78,7 +79,7 @@ class _SurahListState extends ConsumerState<SurahList> {
     if (searching) {
       rows.add(_SectionTitle(found == null ? 'الآيات' : (found.total == 0 ? 'الآيات' : 'الآيات (${toArabicDigits(found.total)})')));
       if (index == null) {
-        rows.add(const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())));
+        rows.add(const Padding(padding: EdgeInsets.all(16), child: Center(child: RafiqLoader())));
       } else if (found!.hits.isEmpty) {
         rows.add(Padding(
           padding: const EdgeInsets.all(14),

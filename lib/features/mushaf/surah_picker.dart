@@ -5,6 +5,7 @@ import '../../core/database/database_providers.dart';
 import '../../core/database/models.dart';
 import '../../core/theme/mushaf_palette.dart';
 import 'surah_list.dart';
+import '../../core/theme/rafiq_loader.dart';
 
 /// What the user picked in the index: a whole surah (opens at its first page) or one ayah (opens at its page).
 class MushafTarget {
@@ -58,7 +59,7 @@ class _Picker extends ConsumerWidget {
                   onSelectSurah: (Surah s) => Navigator.of(context).pop(MushafTarget.surah(s.id)),
                   onSelectAyah: (Ayah a) => Navigator.of(context).pop(MushafTarget.ayah(a.surahId, a.number)),
                 ),
-                loading: () => const Center(child: CircularProgressIndicator()),
+                loading: () => const Center(child: RafiqLoader()),
                 error: (Object e, StackTrace s) => const Center(child: Text('تعذّر تحميل السور.')),
               ),
             ),

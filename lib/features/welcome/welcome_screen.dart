@@ -17,6 +17,7 @@ import '../../core/theme/rafiq_typography.dart';
 import '../../core/theme/technical_details.dart';
 import '../home/home_shell.dart';
 import '../onboarding/onboarding_screen.dart';
+import '../../core/theme/rafiq_loader.dart';
 
 /// App gate: starts preparing the acoustic model in the background, shows
 /// the first-run onboarding when there is no profile, then the preparation
@@ -74,7 +75,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
 
     if (profileAsync.value == null && profileAsync.isLoading) {
       return const Scaffold(
-        body: RafiqBackground(child: Center(child: CircularProgressIndicator())),
+        body: RafiqBackground(child: Center(child: RafiqLoader())),
       );
     }
     final UserProfile? profile = profileAsync.value;

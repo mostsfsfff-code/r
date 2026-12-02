@@ -186,24 +186,15 @@ class MushafPageLayout extends StatelessWidget {
             for (final List<_Item>? row in items)
               if (row != null) ...row,
           ];
-          double lo = 16;
-          double hi = 54;
-          for (int k = 0; k < 12; k++) {
-            final double mid = (lo + hi) / 2;
-            if (_wrap(flat, width, mid).length * mid * 1.95 <= height) {
-              lo = mid;
-            } else {
-              hi = mid;
-            }
-          }
-          final double f = (lo * fontScale.clamp(0.5, 2.5)).clamp(14.0, 72.0).toDouble();
+          final double base = _focusFont(flat, width, height);
+          final double f = (base * fontScale.clamp(0.5, 2.5)).clamp(14.0, 72.0).toDouble();
           return SingleChildScrollView(
             controller: controller,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: height),
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: sidePadding),
-                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: _reflowRows(context, items, width, f)),
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: _reflowRows(context, items, width, f, balanced: true)),
               ),
             ),
           );
@@ -280,7 +271,96 @@ class MushafPageLayout extends StatelessWidget {
   }
 
   /// Larger text: the words between two banners are poured again into lines of the screen width.
-  List<Widget> _reflowRows(BuildContext context, List<List<_Item>?> items, double width, double font) {
+  /// A word with what is glued to it on its line: the rub' al-hizb mark in front, the ayah medallion behind.
+  List<List<_Item>> _units(List<_Item> flat) {
+    final List<List<_Item>> units = <List<_Item>>[];
+    int i = 0;
+    while (i < flat.length) {
+      int take = 1;
+      if (flat[i].quarter > 0 && i + 1 < flat.length) {
+        take = 2;
+      }
+      if (!flat[i + take - 1].marker && i + take < flat.length && flat[i + take].marker) {
+        take++;
+      }
+      units.add(flat.sublist(i, i + take));
+      i += take;
+    }
+    return units;
+  }
+
+  static bool _isWord(_Item it) => !it.marker && it.quarter == 0;
+
+  /// Breaks a passage into lines with the LEAST raggedness (every line about as full as the others) instead of filling each line
+  /// greedily: no line with a lone word, no short line hanging under a long one. A lone word is allowed only when nothing else fits.
+  /// The last line may be short, as in print.
+  List<List<_Item>> _wrapBalanced(List<_Item> flat, double width, double font) {
+    final List<List<_Item>> units = _units(flat);
+    final int n = units.length;
+    if (n == 0) {
+      return <List<_Item>>[];
+    }
+    final double natural = _gapEm * font;
+    final List<double> uw = <double>[
+      for (final List<_Item> u in units) u.fold<double>(0, (double a, _Item it) => a + it.em * font) + (u.length - 1) * natural,
+    ];
+    final List<double> best = List<double>.filled(n + 1, double.infinity);
+    final List<int> from = List<int>.filled(n + 1, 0);
+    best[0] = 0;
+    for (int j = 1; j <= n; j++) {
+      double used = 0;
+      for (int i = j - 1; i >= 0; i--) {
+        used += uw[i] + (i < j - 1 ? natural : 0);
+        if (used > width && i < j - 1) {
+          break; // a longer line cannot fit (one wide unit alone is allowed: its row is scaled down)
+        }
+        final bool last = j == n;
+        final double slack = used > width ? 0 : (width - used) / width;
+        double cost = last ? 0 : slack * slack;
+        if (j - i == 1 && n > 1) {
+          cost += last ? 0.35 : 1.2; // a lone word on a line
+        }
+        if (best[i] + cost < best[j]) {
+          best[j] = best[i] + cost;
+          from[j] = i;
+        }
+      }
+    }
+    final List<List<_Item>> out = <List<_Item>>[];
+    int j = n;
+    while (j > 0) {
+      final int i = from[j];
+      out.add(<_Item>[for (int k = i; k < j; k++) ...units[k]]);
+      j = i;
+    }
+    return out.reversed.toList();
+  }
+
+  /// The size of the text of a focused passage (before the reader's +/-): the LARGEST one, at most 40, at which the passage fits the box
+  /// AND reads well: no line with a lone word (unless the passage is three words or fewer). A two-ayah passage of a few short words no
+  /// longer becomes one giant word per line.
+  double _focusFont(List<_Item> flat, double width, double height) {
+    final int words = flat.where(_isWord).length;
+    double fits = 16;
+    bool haveFits = false;
+    for (double f = 40; f >= 16; f -= 1) {
+      final List<List<_Item>> ls = _wrapBalanced(flat, width, f);
+      if (ls.length * f * 1.95 > height) {
+        continue;
+      }
+      if (!haveFits) {
+        fits = f;
+        haveFits = true;
+      }
+      final bool lone = words > 3 && ls.any((List<_Item> l) => l.where(_isWord).length < 2);
+      if (!lone) {
+        return f;
+      }
+    }
+    return haveFits ? fits : 16;
+  }
+
+  List<Widget> _reflowRows(BuildContext context, List<List<_Item>?> items, double width, double font, {bool balanced = false}) {
     final double lineH = font * 1.95;
     final List<Widget> rows = <Widget>[];
     final List<_Item> block = <_Item>[];
@@ -288,9 +368,9 @@ class MushafPageLayout extends StatelessWidget {
       if (block.isEmpty) {
         return;
       }
-      final List<List<_Item>> wrapped = _wrap(block, width, font);
+      final List<List<_Item>> wrapped = balanced ? _wrapBalanced(block, width, font) : _wrap(block, width, font);
       for (int i = 0; i < wrapped.length; i++) {
-        rows.add(SizedBox(height: lineH, child: _textLine(context, wrapped[i], width, font, lineH, justifyAlways: i < wrapped.length - 1)));
+        rows.add(SizedBox(height: lineH, child: _textLine(context, wrapped[i], width, font, lineH, justifyAlways: i < wrapped.length - 1, maxStretch: balanced ? 1.9 : null)));
       }
       block.clear();
     }
@@ -376,7 +456,7 @@ class MushafPageLayout extends StatelessWidget {
     return Semantics(label: label, child: RubElHizbMark(size: size, hizb: part == 0 ? toArabicDigits(hizb) : null, opensJuz: juz));
   }
 
-  Widget _textLine(BuildContext context, List<_Item> row, double width, double font, double lineH, {required bool justifyAlways}) {
+  Widget _textLine(BuildContext context, List<_Item> row, double width, double font, double lineH, {required bool justifyAlways, double? maxStretch}) {
     if (row.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -387,7 +467,10 @@ class MushafPageLayout extends StatelessWidget {
     final double natural = _gapEm * font;
     // Printed lines are justified; only a short closing line (end of a surah) keeps its natural spacing and is centred.
     final bool justify = row.length > 1 && (justifyAlways || sum >= width * 0.6);
-    final double gap = justify ? ((width - sum) / (row.length - 1)).clamp(natural * 0.5, double.infinity).toDouble() : natural;
+    double gap = justify ? ((width - sum) / (row.length - 1)).clamp(natural * 0.5, double.infinity).toDouble() : natural;
+    if (maxStretch != null && gap > natural * maxStretch) {
+      gap = natural * maxStretch; // a short line is centred with decent gaps, not stretched across the page
+    }
     final List<Widget> children = <Widget>[];
     final double radius = math.min(lineH * 0.3, 16).toDouble();
     int i = 0;

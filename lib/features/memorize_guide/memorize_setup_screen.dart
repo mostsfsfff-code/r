@@ -9,6 +9,8 @@ import '../memorize_engine/widgets/mushaf_chrome.dart';
 import '../mushaf/surah_picker.dart';
 import 'memorize_flow.dart';
 import 'memorize_guide_screen.dart';
+import '../../core/theme/rafiq_loader.dart';
+import '../../core/theme/app_motion.dart';
 
 /// "هيا نحفظ معاً" step 1: what to memorize, how to cut it into parts, how many times each part is repeated.
 class MemorizeSetupScreen extends ConsumerStatefulWidget {
@@ -112,7 +114,7 @@ class _MemorizeSetupScreenState extends ConsumerState<MemorizeSetupScreen> {
           ),
           Expanded(
             child: MushafPaper(
-              child: s == null ? const Center(child: CircularProgressIndicator()) : _form(context, all!, s),
+              child: s == null ? const Center(child: RafiqLoader()) : _form(context, all!, s),
             ),
           ),
         ],
@@ -127,7 +129,7 @@ class _MemorizeSetupScreenState extends ConsumerState<MemorizeSetupScreen> {
     final List<MemChunk> chunks = buildChunks(_from - 1, to - 1, sizes);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-      children: <Widget>[
+      children: staggerIn(<Widget>[
         _Section(
           title: '١. ما الذي تريد حفظه؟',
           child: Column(
@@ -295,7 +297,7 @@ class _MemorizeSetupScreenState extends ConsumerState<MemorizeSetupScreen> {
             ),
           ),
         ),
-      ],
+      ]),
     );
   }
 }

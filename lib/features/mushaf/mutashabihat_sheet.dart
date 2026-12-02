@@ -10,6 +10,7 @@ import '../../core/theme/app_motion.dart';
 import '../../core/theme/dark_mode.dart';
 import '../../core/theme/mushaf_ornaments.dart';
 import '../../core/theme/mushaf_palette.dart';
+import '../../core/theme/rafiq_loader.dart';
 
 /// Opens the sheet of the ayat whose wording is the same as, or close to, an ayah: first the exact repeats (just where they
 /// are), then the near ones, each with its text and the words that DIFFER marked. [onGoToAyah] (when given) adds a button that
@@ -77,7 +78,7 @@ class _SimilarBodyState extends ConsumerState<_SimilarBody> {
       if (showSimilar && sourceWords != null) _legend(),
       if (showExact) _exactSection(exact, seeds),
       if (showSimilar && seeds != null && sourceWords != null) _similarSection(similar, seeds, sourceWords),
-      if (data == null || seeds == null) const Padding(padding: EdgeInsets.symmetric(vertical: 30), child: Center(child: SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.4)))),
+      if (data == null || seeds == null) const Padding(padding: EdgeInsets.symmetric(vertical: 30), child: Center(child: RafiqLoader(compact: true))),
     ];
 
     return Container(

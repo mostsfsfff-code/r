@@ -14,6 +14,7 @@ import '../../core/theme/app_motion.dart';
 import '../../core/theme/mushaf_ornaments.dart';
 import '../../core/theme/mushaf_palette.dart';
 import 'mutashabihat_sheet.dart';
+import '../../core/theme/rafiq_loader.dart';
 
 /// A button at the foot of the ayah sheet.
 class AyahInfoAction {
@@ -114,7 +115,7 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
 
     final List<Widget> sections = <Widget>[
       _header(),
-      if (ayah != null) _textCard(ayah) else const Padding(padding: EdgeInsets.symmetric(vertical: 26), child: Center(child: SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.4)))),
+      if (ayah != null) _textCard(ayah) else const Padding(padding: EdgeInsets.symmetric(vertical: 26), child: Center(child: RafiqLoader(compact: true))),
       _similarButton(),
       _stats(<_Stat>[
         _Stat('الجزء', pages == null ? '…' : toArabicDigits(pages.juzOfId(_ayahId))),

@@ -21,6 +21,7 @@ import 'page_physics.dart';
 import 'surah_picker.dart';
 import '../memorize_guide/memorize_setup_screen.dart';
 import '../mistakes/mistakes_here.dart';
+import '../../core/theme/rafiq_loader.dart';
 
 /// The Mushaf reader: the 604 pages of the Madinah mushaf, turned by swiping like a book. Each page has exactly the printed
 /// 15 lines of the mushaf (assets/mushaf_lines.json), justified to the page width, with its page number and juz. The index icon opens the surah
@@ -162,7 +163,7 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
     final MushafPages? pages = ref.watch(mushafPagesProvider).value;
     final List<Surah>? all = ref.watch(allSurahsProvider).value;
     if (pages == null || all == null) {
-      return Scaffold(backgroundColor: MushafPalette.paperBottom, body: Center(child: CircularProgressIndicator()));
+      return Scaffold(backgroundColor: MushafPalette.paperBottom, body: Center(child: RafiqLoader()));
     }
     final Surah headSurah = all[pages.startSurah(_page) - 1];
     return Scaffold(

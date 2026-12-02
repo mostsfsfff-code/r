@@ -217,3 +217,9 @@ Thresholds (EVENT_TAU, vowel/consonant tau) come from tools/gold (5 certified-co
 - recitation_session_controller.dart `_mayShow`: a full-context verdict changes a word's colour only if two such verdicts in a row agree; a first red / yellow
   (or green->red) also needs the reader to be past the word (or it is the ayah's last word). A first "correct" is shown at once; the final verdict is authoritative.
   Ported and exercised in test/test_colour_hysteresis.py.
+
+## 2026-11-30 — focused passages typeset like print, animated loader, warmer motion
+- mushaf_page_layout.dart `focus` mode (لنحفظ معًا): `_wrapBalanced` (least-raggedness line breaking, lone word penalised) + `_focusFont` (largest size <= 40 where the
+  passage fits AND no line has a lone word) + short lines centred (maxStretch 1.9) instead of stretched. Ported in test/test_focus_typesetting.py.
+- core/theme/rafiq_loader.dart: the loading mark (two octagrams turning, breathing heart, orbiting beads) with rotating hadith / ayah / encouragement lines. Ayat are
+  copied from assets/quran_text.json (test_loader_and_motion.py checks). `staggerIn` (app_motion.dart) makes lists arrive one after another. Home greets by time of day.

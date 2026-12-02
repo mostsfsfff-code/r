@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/theme/rafiq_background.dart';
 import '../../core/theme/rafiq_colors.dart';
+import '../../core/theme/rafiq_loader.dart';
 
 /// "المصادر والتراخيص": the only place in the app that shows copyright notices (never on the Quran pages).
 /// Every text is read from the bundled files in `assets/licenses/`, so it works offline and is shown unchanged.
@@ -266,7 +267,7 @@ class _FullLicenseScreenState extends State<FullLicenseScreen> {
               return const Center(child: Text('تعذّر تحميل الرخصة.'));
             }
             if (!snap.hasData) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(child: RafiqLoader());
             }
             return SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 32),

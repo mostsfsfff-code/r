@@ -7,6 +7,8 @@ import '../../core/database/database_providers.dart';
 import '../../core/database/models.dart';
 import '../../core/tajweed/arabic_text.dart';
 import '../../core/tajweed/tajweed_rule.dart';
+import '../../core/theme/rafiq_loader.dart';
+import '../../core/theme/app_motion.dart';
 
 class StatsScreen extends ConsumerWidget {
   const StatsScreen({super.key});
@@ -26,7 +28,7 @@ class StatsScreen extends ConsumerWidget {
             },
             child: ListView(
               padding: const EdgeInsets.all(16),
-              children: <Widget>[
+              children: staggerIn(<Widget>[
                 _SummaryRow(stats: s),
                 const SizedBox(height: 16),
                 _TopMistakesCard(stats: s),
@@ -36,11 +38,11 @@ class StatsScreen extends ConsumerWidget {
                   const SizedBox(height: 16),
                 ],
                 const _DisclaimerCard(),
-              ],
+              ]),
             ),
           );
         },
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const Center(child: RafiqLoader()),
         error: (Object error, StackTrace stack) =>
             Center(child: Text('تعذّر تحميل الإحصائيات.', style: RafiqText.secondary)),
       )),

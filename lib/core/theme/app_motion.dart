@@ -148,3 +148,12 @@ class _PressScaleState extends State<PressScale> {
     );
   }
 }
+
+/// [children] coming in one after another (a short delay each, capped so a long list never makes the reader wait): the way every list
+/// and group of cards of the app arrives, instead of all at once.
+List<Widget> staggerIn(List<Widget> children, {int stepMs = 45, int maxSteps = 8, Duration duration = const Duration(milliseconds: 440)}) {
+  return <Widget>[
+    for (int i = 0; i < children.length; i++)
+      FadeSlideIn(delay: Duration(milliseconds: stepMs * (i < maxSteps ? i : maxSteps)), duration: duration, child: children[i]),
+  ];
+}
