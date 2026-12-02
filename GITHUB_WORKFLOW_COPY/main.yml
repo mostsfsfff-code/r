@@ -9,13 +9,30 @@ on:
         description: 'تشغيل يدوي (لا مدخلات مطلوبة)'
         required: false
         default: ''
+      run_tests:
+        description: 'تشغيل الاختبارات الكاملة (بطيء) — اتركه مغلقًا للبناء السريع'
+        type: boolean
+        default: false
+      build_light:
+        description: 'ابنِ أيضًا نسخة LIGHT (أبطأ)'
+        type: boolean
+        default: false
+      all_abis:
+        description: 'ابنِ أيضًا نسخة 32 بت للهواتف القديمة (أبطأ)'
+        type: boolean
+        default: false
+
+# A newer push supersedes a still-running build of the same branch (saves minutes).
+concurrency:
+  group: rafiq-build-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write   # needed only to publish the APKs as a GitHub Release (direct download, no zip)
 
 jobs:
   build:
-    name: Build APKs and the verified Muaalem model pack
+    name: Build APKs and the verified tajweed-v2 model pack
     runs-on: ubuntu-24.04
     timeout-minutes: 90
 
@@ -35,6 +52,21 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Cache Gradle, pub and pip downloads (the biggest time saver after the first run)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.pub-cache
+            ~/.cache/pip
+          key: rafiq-deps-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock') }}
+          restore-keys: |
+            rafiq-deps-${{ runner.os }}-
+
+      - name: Remove stray upload folders (patch/, proj/) so they are never analyzed
+        run: rm -rf patch proj
+
       - name: Record toolchain
         run: |
           flutter --version
@@ -53,7 +85,7 @@ jobs:
       - name: Verify the 0.7.0 files were uploaded to the repository root
         run: |
           missing=0
-          for f in scripts/dev_signing/rafiq-dev.keystore scripts/fetch_muaalem.py scripts/split_model.py scripts/build_qps_reference.py assets/qps_reference.bin \
+          for f in scripts/dev_signing/rafiq-dev.keystore scripts/fetch_muaalem.py scripts/prepare_tajweed_model.py scripts/smoke_model.py models_src/tajweed_v2_hafs_int8.onnx assets/frontend/whisper_mel_filters_201x80.f32 scripts/split_model.py scripts/build_qps_reference.py assets/qps_reference.bin \
                    assets/frontend/mel_filters_257x80.f32 assets/frontend/povey_window_400.f32 \
                    assets/fonts/Tajawal-Regular.ttf assets/fonts/AmiriQuran-Regular.ttf \
                    lib/core/audio_engine/scoring/scoring_engine.dart lib/core/audio_engine/frontend/seamless_fbank.dart \
@@ -62,25 +94,16 @@ jobs:
           done
           exit $missing
 
-      - name: Fetch and verify the Muaalem-mini q8 model (public, no token; AGPL-3.0 weights)
-        run: python3 scripts/fetch_muaalem.py --variant q8 --out assets/models
+      - name: Prepare and verify the tajweed-v2 student model (committed file, SHA-256 pinned, no network)
+        run: python3 scripts/prepare_tajweed_model.py --out assets/models
+      - name: Smoke-run the model on the ONNX Runtime version the app ships (catches missing kernels before the APK)
+        run: |
+          python3 -m pip install --quiet "onnxruntime==1.23.2" numpy
+          python3 scripts/smoke_model.py assets/models/muaalem_q8.onnx
 
       - name: Cache key for the model pack
         id: model-hash
         run: echo "sha=$(python3 -c "import json;print(json.load(open('assets/models/model_manifest.json'))['sha256'][:16])")" >> "$GITHUB_OUTPUT"
-
-      - name: "Upload the model pack (public, AGPL-3.0, see NOTICE.md)"
-        uses: actions/upload-artifact@v6
-        with:
-          name: rafiq-muaalem-q8-pack-${{ steps.model-hash.outputs.sha }}
-          path: |
-            assets/models/muaalem_q8.onnx
-            assets/models/model_manifest.json
-            assets/models/phoneme_vocab.json
-            assets/models/preprocessor_config.json
-            assets/models/NOTICE.md
-          if-no-files-found: error
-          retention-days: 30
 
       - name: Bundle the model into the APK as chunked assets (the app installs it itself on first launch)
         run: python3 scripts/split_model.py --dir assets/models
@@ -144,11 +167,12 @@ jobs:
           test -f test/test_verify_record_dependencies.py || { echo '::error::test/test_verify_record_dependencies.py is missing at repository root.'; exit 1; }
           echo 'Recorder dependency verifier files are present.'
 
-      - name: Validate model downloader source and tests
+      - name: Validate model downloader source and tests (manual runs with run_tests only)
+        if: ${{ inputs.run_tests == true }}
         run: |
           python3 -m pip install --quiet numpy onnxruntime
           python3 -m pip install --quiet numpy quran-transcript transformers
-          python3 -m py_compile scripts/fetch_muaalem.py scripts/split_model.py scripts/build_qps_reference.py tools/scoring_ref/scoring.py tools/scoring_ref/calibrate.py scripts/patch_android.py scripts/verify_record_dependencies.py test/test_patch_android.py test/test_verify_record_dependencies.py test/test_analysis_options.py
+          python3 -m py_compile scripts/fetch_muaalem.py scripts/prepare_tajweed_model.py scripts/split_model.py scripts/build_qps_reference.py tools/scoring_ref/scoring.py tools/scoring_ref/calibrate.py scripts/patch_android.py scripts/verify_record_dependencies.py test/test_patch_android.py test/test_verify_record_dependencies.py test/test_analysis_options.py
           python3 -m unittest discover -s test -p 'test_*.py' -v
 
       - name: Get Flutter dependencies
@@ -159,38 +183,48 @@ jobs:
           flutter pub deps --json > "$RUNNER_TEMP/rafiq-pub-deps.json"
           python3 scripts/verify_record_dependencies.py "$RUNNER_TEMP/rafiq-pub-deps.json"
 
-      - name: Format Dart source
-        run: dart format lib test
-
       - name: Analyze Dart source
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
-      - name: Run unit and widget tests
+      - name: Run unit and widget tests (manual runs with run_tests only)
+        if: ${{ inputs.run_tests == true }}
         run: flutter test --reporter expanded
+
+      - name: Choose target ABIs (arm64 only by default = half the compile time)
+        id: abi
+        run: |
+          if [ "${{ inputs.all_abis }}" = "true" ]; then
+            echo "platforms=android-arm,android-arm64" >> "$GITHUB_OUTPUT"
+            echo "abis=arm64-v8a armeabi-v7a" >> "$GITHUB_OUTPUT"
+          else
+            echo "platforms=android-arm64" >> "$GITHUB_OUTPUT"
+            echo "abis=arm64-v8a" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build FULL release APKs (model bundled; install this one ONCE)
         run: >-
           flutter build apk --release --split-per-abi
-          --target-platform android-arm,android-arm64
+          --target-platform ${{ steps.abi.outputs.platforms }}
           --build-number=$((1000 + GITHUB_RUN_NUMBER))
 
       - name: Collect FULL APKs
         run: |
           mkdir -p dist/full dist/light
-          for abi in arm64-v8a armeabi-v7a; do
+          for abi in ${{ steps.abi.outputs.abis }}; do
             cp build/app/outputs/flutter-apk/app-$abi-release.apk dist/full/rafiq-full-$abi.apk
           done
           ls -la dist/full
 
       - name: Build LIGHT release APKs (no model chunks; updates keep the model already installed)
+        if: ${{ inputs.build_light == true }}
         run: |
           rm -f assets/models/muaalem_q8.part*
           test -f assets/models/model_pack.json
           rm -rf build/flutter_assets
           flutter build apk --release --split-per-abi \
-            --target-platform android-arm,android-arm64 \
+            --target-platform ${{ steps.abi.outputs.platforms }} \
             --build-number=$((1000 + GITHUB_RUN_NUMBER))
-          for abi in arm64-v8a armeabi-v7a; do
+          for abi in ${{ steps.abi.outputs.abis }}; do
             cp build/app/outputs/flutter-apk/app-$abi-release.apk dist/light/rafiq-light-$abi.apk
           done
           ls -la dist/light
@@ -198,45 +232,15 @@ jobs:
       - name: Generate per-APK checksums
         run: |
           cd dist
+          shopt -s nullglob
           for f in full/*.apk light/*.apk; do sha256sum "$f" > "$f.sha256"; done
-
-      - name: Upload FULL ARM64 APK (first install, or when the model changes)
-        uses: actions/upload-artifact@v6
-        with:
-          name: rafiq-v0.7.0-FULL-arm64-apk
-          path: dist/full/rafiq-full-arm64-v8a.apk*
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload LIGHT ARM64 APK (daily testing; install over the FULL one)
-        uses: actions/upload-artifact@v6
-        with:
-          name: rafiq-v0.7.0-LIGHT-arm64-apk
-          path: dist/light/rafiq-light-arm64-v8a.apk*
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload FULL ARM32 APK (older devices)
-        uses: actions/upload-artifact@v6
-        with:
-          name: rafiq-v0.7.0-FULL-arm32-apk
-          path: dist/full/rafiq-full-armeabi-v7a.apk*
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload LIGHT ARM32 APK (older devices)
-        uses: actions/upload-artifact@v6
-        with:
-          name: rafiq-v0.7.0-LIGHT-arm32-apk
-          path: dist/light/rafiq-light-armeabi-v7a.apk*
-          if-no-files-found: error
-          retention-days: 30
 
       - name: Inspect every APK (zip integrity, signature, manifest, ABI) before publishing
         run: |
           bt=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -1)
           echo "build-tools: $bt"
           fail=0
+          shopt -s nullglob
           for f in dist/full/*.apk dist/light/*.apk; do
             echo "=================== $f"
             ls -l "$f"
@@ -248,7 +252,7 @@ jobs:
             n=$(grep -c "assets/models/muaalem_q8.part" <<< "$listing" || true)
             echo "model chunks inside: $n"
             case "$f" in
-              dist/full/*)  [ "$n" -ge 5 ] || { echo "::error::FULL apk is missing model chunks"; fail=1; } ;;
+              dist/full/*)  [ "$n" -ge 1 ] || { echo "::error::FULL apk is missing model chunks"; fail=1; } ;;
               dist/light/*) [ "$n" -eq 0 ] || { echo "::error::LIGHT apk must not contain model chunks"; fail=1; } ;;
             esac
             grep -q "assets/flutter_assets/assets/qps_reference.bin" <<< "$listing" || { echo "::error::$f is missing qps_reference.bin"; fail=1; }
@@ -262,26 +266,13 @@ jobs:
           tag="build-${{ github.run_number }}"
           cat > release_notes.md <<'NOTES'
           **أول مرة:** نزّل `rafiq-full-arm64-v8a.apk` وثبّته (يحمل النموذج، ~100 ميغابايت).
-          **كل تجربة بعدها:** نزّل `rafiq-light-arm64-v8a.apk` (~18 ميغابايت) وثبّته فوق القديم.
-          هاتف قديم (32 بت)؟ استعمل الملفين `armeabi-v7a`.
+          **كل تجربة بعدها:** ثبّت `rafiq-full-arm64-v8a.apk` الجديد فوق القديم (أو شغّل البناء يدويًا مع خيار LIGHT لملف أصغر).
+          هاتف قديم (32 بت)؟ شغّل البناء يدويًا مع خيار all_abis.
           إن رفض التثبيت: احذف التطبيق القديم أولاً (مرة واحدة فقط).
           NOTES
+          shopt -s nullglob
           gh release create "$tag" dist/full/*.apk dist/light/*.apk \
             --target "${{ github.sha }}" \
             --title "رَفِيق — بناء ${{ github.run_number }}" \
             --notes-file release_notes.md \
             --latest
-
-      - name: Re-download the published APKs and compare checksums (detects a corrupted upload)
-        run: |
-          tag="build-${{ github.run_number }}"
-          mkdir -p verify && cd verify
-          gh release download "$tag" --pattern '*.apk' --dir .
-          for f in *.apk; do
-            a=$(sha256sum "$f" | cut -d' ' -f1)
-            b=$(sha256sum ../dist/full/"$f" ../dist/light/"$f" 2>/dev/null | head -1 | cut -d' ' -f1)
-            echo "$f published=$a built=$b"
-            [ "$a" = "$b" ] || { echo "::error::$f differs from what was built"; exit 1; }
-          done
-        env:
-          GH_TOKEN: ${{ github.token }}

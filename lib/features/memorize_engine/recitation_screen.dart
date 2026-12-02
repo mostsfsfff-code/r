@@ -141,9 +141,42 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
   @override
   Widget build(BuildContext context) {
     final bool memorize = widget.mode == EvaluationMode.memorize;
-    final MushafPages? pages = ref.watch(mushafPagesProvider).value;
-    final MushafLines? mushaf = ref.watch(mushafLinesProvider).value;
+    final AsyncValue<MushafPages> pagesAsync = ref.watch(mushafPagesProvider);
+    final AsyncValue<MushafLines> linesAsync = ref.watch(mushafLinesProvider);
+    final MushafPages? pages = pagesAsync.value;
+    final MushafLines? mushaf = linesAsync.value;
     if (pages == null || mushaf == null) {
+      final Object? err = pagesAsync.hasError ? pagesAsync.error : (linesAsync.hasError ? linesAsync.error : null);
+      if (err != null) {
+        // A failed load must never look like an endless spinner: say so, show the technical text, and offer a retry.
+        return Scaffold(
+          backgroundColor: MushafPalette.paperBottom,
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text('تعذّر تحميل صفحات المصحف.', style: TextStyle(fontFamily: 'Tajawal', fontSize: 16, color: MushafPalette.mutedInk)),
+                  const SizedBox(height: 12),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: SelectableText('$err', style: TextStyle(fontSize: 11, color: MushafPalette.mutedInk)),
+                  ),
+                  const SizedBox(height: 16),
+                  TextButton(
+                    onPressed: () {
+                      ref.invalidate(mushafPagesProvider);
+                      ref.invalidate(mushafLinesProvider);
+                    },
+                    child: const Text('إعادة المحاولة', style: TextStyle(fontFamily: 'Tajawal')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
       return Scaffold(backgroundColor: MushafPalette.paperBottom, body: Center(child: RafiqLoader()));
     }
     if (_pager == null) {
