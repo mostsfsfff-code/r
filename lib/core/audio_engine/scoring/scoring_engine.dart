@@ -502,7 +502,7 @@ AyahJudgement judgeAyah(
     for (int i = 0; i < words.length; i++)
       if (words[i].uthmani.contains('\u0651')) i,
   };
-  _tajweedEvents(lpC, frames, exp, spans, ivs, toks, shift, lp50v, frames50, rate, rules: tajweed, writtenShadda: writtenShadda);
+  _tajweedEvents(lpC, frames, exp, spans, ivs, toks, shift, lp50v, frames50, rate: rate, rules: tajweed, writtenShadda: writtenShadda);
   if (ayahEnd) {
     if (continues) {
       _waslVowel(lpV, frames, exp, words.last.uthmani, toks);
@@ -904,7 +904,7 @@ void _raise(TokenEvidence rec, Tier t) {
 /// doubling of a letter that carries a WRITTEN shadda ([writtenShadda] = the words that have one). The madd lengths, ghunna,
 /// ikhfa / idgham / iqlab and qalqala are skipped. Mirrors _tajweed_events in scoring.py.
 void _tajweedEvents(Float64List lp, int frames, List<int> exp, List<List<int>> spans, Map<int, List<int>> ivs,
-    List<TokenEvidence> toks, _LevelShift shift, Float64List? lp50, int frames50, [double rate = 0.0, bool rules = true, Set<int> writtenShadda = const <int>{}]) {
+    List<TokenEvidence> toks, _LevelShift shift, Float64List? lp50, int frames50, {double rate = 0.0, bool rules = true, Set<int> writtenShadda = const <int>{}}) {
   const int v50 = kQpsClasses;
   final List<(int, int)>? em50 = lp50 == null ? null : _emissions50(lp50, frames50);
   final List<(int, int)> runs = <(int, int)>[];
