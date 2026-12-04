@@ -90,7 +90,11 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
     final bool dbReady = db.hasValue;
     final bool dbFailed = db.hasError;
 
-    if (dbReady && prep.stage == PrepStage.ready) {
+    // Fast start (0.7.3): no waiting for the engine's two workers to load and warm up. Once the database is up and the model is
+    // installed (progress 0.92 = «جارٍ تشغيل محرك التصحيح»; an already-installed model reaches it at once) the app opens, and the
+    // recitation screens pick the engine up the moment it is ready.
+    final bool engineStarting = prep.stage == PrepStage.working && prep.progress >= 0.92;
+    if (dbReady && (prep.stage == PrepStage.ready || engineStarting)) {
       _goHome();
     }
 
@@ -193,27 +197,82 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
   }
 }
 
-/// 6 dp rounded track with an ink-green bar; indeterminate while the percentage is unknown.
-class _SetupProgress extends StatelessWidget {
+/// 6 dp rounded track with an ink-green bar that is NEVER still: the filled part eases to each new percentage, and a gold glint sweeps
+/// along it all the time, so a stage that sits on one percentage for a while (opening the model, warming the engine) still looks alive.
+/// Indeterminate (the stock moving bar) while the percentage is unknown or still 0.
+class _SetupProgress extends StatefulWidget {
   const _SetupProgress({required this.value});
 
   final double? value;
 
   @override
+  State<_SetupProgress> createState() => _SetupProgressState();
+}
+
+class _SetupProgressState extends State<_SetupProgress> with SingleTickerProviderStateMixin {
+  late final AnimationController _sweep = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..repeat();
+
+  @override
+  void dispose() {
+    _sweep.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Container(
+    final double? v = widget.value;
+    final bool still = reduceMotion(context);
+    return SizedBox(
       height: 6,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(3),
-      ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(3),
-        child: LinearProgressIndicator(
-          value: value,
-          minHeight: 6,
-          color: RafiqColors.inkGreenSoft,
-          backgroundColor: RafiqColors.progressTrack,
-        ),
+        child: v == null || v <= 0.005
+            ? LinearProgressIndicator(minHeight: 6, color: RafiqColors.inkGreenSoft, backgroundColor: RafiqColors.progressTrack)
+            : ColoredBox(
+                color: RafiqColors.progressTrack,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween<double>(begin: 0, end: v.clamp(0.0, 1.0)),
+                  duration: const Duration(milliseconds: 450),
+                  curve: Curves.easeOutCubic,
+                  builder: (BuildContext context, double shown, Widget? _) => Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FractionallySizedBox(
+                      widthFactor: shown < 0.02 ? 0.02 : shown,
+                      heightFactor: 1,
+                      child: ClipRect(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: <Widget>[
+                            ColoredBox(color: RafiqColors.inkGreenSoft),
+                            if (!still)
+                              AnimatedBuilder(
+                                animation: _sweep,
+                                builder: (BuildContext context, Widget? _) => Align(
+                                  alignment: AlignmentDirectional(-1.7 + 3.4 * _sweep.value, 0),
+                                  child: FractionallySizedBox(
+                                    widthFactor: 0.4,
+                                    heightFactor: 1,
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          colors: <Color>[
+                                            RafiqColors.goldLight.withValues(alpha: 0),
+                                            RafiqColors.goldLight.withValues(alpha: 0.7),
+                                            RafiqColors.goldLight.withValues(alpha: 0),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
       ),
     );
   }

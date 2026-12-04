@@ -65,7 +65,22 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
       engineAvailable: ref.read(modelPrepProvider).stage == PrepStage.ready,
       startAyahIndex: widget.chunks.first.from,
     );
+    _c.enginePreparing = ref.read(modelPrepProvider).stage == PrepStage.working; // no notify here: this is initState
     _c.addListener(_onController);
+    ref.listenManual<PrepState>(
+      modelPrepProvider,
+      (PrepState? prev, PrepState next) {
+        _c.setEngine(available: next.stage == PrepStage.ready, preparing: next.stage == PrepStage.working);
+        // The engine came up after this screen opened (the app no longer waits for it at launch): start listening now.
+        if (prev != null && prev.stage != PrepStage.ready && next.stage == PrepStage.ready) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && !_paused && !_transitioning && !_c.listening && !_c.busy) {
+              _c.startListening();
+            }
+          });
+        }
+      },
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) => _startStep());
   }
 
@@ -369,7 +384,7 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
               hidden: !s.visible && st == WordStatus.pending,
               showFirstLetter: _c.showFirstLetter,
               shakeToken: p.shakeTokens[i],
-              onTap: () => unawaited(showWordSheet(context, snapshot: _c.snapshotOf(ai, i), audio: () => _c.audioOf(ai))),
+              onTap: st == WordStatus.pending ? null : () => unawaited(showWordSheet(context, snapshot: _c.snapshotOf(ai, i), audio: () => _c.audioOf(ai))),
             );
           },
           markerBuilder: (BuildContext context, int ayahId, double size) {

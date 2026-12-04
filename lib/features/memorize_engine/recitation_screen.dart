@@ -92,6 +92,11 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
       handoff: widget.handoff,
     );
     _controller.onSwitchSurah = _switchSurah;
+    _controller.enginePreparing = prep.stage == PrepStage.working; // no notify here: this is initState
+    ref.listenManual<PrepState>(
+      modelPrepProvider,
+      (PrepState? _, PrepState next) => _controller.setEngine(available: next.stage == PrepStage.ready, preparing: next.stage == PrepStage.working),
+    );
   }
 
   /// The reader is reciting ANOTHER surah than the one open: open that surah (its text and words), hand the running microphone and
@@ -273,6 +278,9 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
       return const _Note(Icons.check_circle_rounded, 'أتممت المقطع الذي اخترته');
     }
     if (!c.engineAvailable) {
+      if (c.enginePreparing) {
+        return const _Note(Icons.hourglass_top_rounded, 'جارٍ تجهيز الرصد… ثوانٍ قليلة');
+      }
       return const _Note(Icons.mic_off_rounded, 'التصحيح الصوتي غير متاح الآن، يمكنك تصفح المصحف فقط');
     }
     if (hasIssues && !c.listening) {
@@ -408,7 +416,8 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
               hidden: memorize && (st == WordStatus.pending || st == WordStatus.incorrect || st == WordStatus.uncertain),
               showFirstLetter: c.showFirstLetter,
               shakeToken: p.shakeTokens[i],
-              onTap: () => _openWord(context, c, ai, i),
+              // Only a word the engine has judged opens its sheet; an unheard word does nothing (the sheet would be empty noise).
+              onTap: st == WordStatus.pending ? null : () => _openWord(context, c, ai, i),
             );
           },
           markerBuilder: (BuildContext context, int ayahId, double size) {

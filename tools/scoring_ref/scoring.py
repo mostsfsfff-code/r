@@ -360,6 +360,11 @@ def judge_madd_ratio(r: float, lo: int, hi: int, level: str):
 PRESENCE_KINDS = {"ڇ": "qalqala", "۾": "iqlab_shafawi", "ں": "ghunna_ikhfa"}
 PRESENCE_ERROR = 0.03        # peak posterior of the expected sound below this -> the sound is missing (correct min 0.085 at one level; errors 0.004-0.013)
 PRESENCE_DOUBT = 0.45        # (lowest correct value seen: 0.547)
+# Izhar halqi (0.7.3, from an owner objection on "فَإِنْ أَصَابَهُ"): a SUKUN noon (not tanween) followed by a throat letter must be heard plainly; the
+# reader who hides it (ikhfa) leaves a weak noon, while the owner's correct readings of such a noon peak at >= 0.999 (24 cases, 4 reciters; the
+# hidden one: 0.27). Tanween is left out: a certified owner reading drops the tanween noon before a hamza (peak 0.0), so it is not judged here.
+IZHAR_HALQ = frozenset("ءهعحغخ")
+IZHAR_PRESENCE = 0.5         # peak posterior of the noon below this -> error "not shown (hidden / missing)"
 # Vowels (fatha/damma/kasra) are read from the same 50 fps output: the student separates them almost perfectly.  On 23 correct clips
 # (5230 vowel-token instances, 5 chunk levels) a competing vowel with peak >= 0.8 while the expected one is <= 0.15 happened once
 # (0.03%); at word-final positions a competing vowel above 0.3 happened in 0.25% of cases.  The deliberate vowel errors the old
@@ -398,7 +403,7 @@ def judge_madd_count(n: int, lo: int, hi: int, pausal: bool, alif: bool = True):
     return "ok"
 
 
-def _tajweed_events(lp, exp, spans, ivs, toks, cfg, lp50=None, rate=0.0, rules=True, written_shadda=frozenset()):
+def _tajweed_events(lp, exp, spans, ivs, toks, cfg, lp50=None, rate=0.0, rules=True, written_shadda=frozenset(), tanween_words=frozenset()):
     """rules=False keeps only what is tashkeel / letters: a vowel on a sukun letter, a madd letter that vanished completely, and the
     doubling of a letter that carries a WRITTEN shadda; the madd lengths, ghunna, ikhfa / idgham / iqlab and qalqala are skipped."""
     syms = [VOCAB[i] for i in exp]
@@ -455,6 +460,15 @@ def _tajweed_events(lp, exp, spans, ivs, toks, cfg, lp50=None, rate=0.0, rules=T
             tier = "error" if m < hard + shift["hard_shift"] else ("doubt" if m < soft + shift["soft_shift"] else "ok")
             rec["sukun"] = {"margin": round(m, 3), "alt": name}
             _raise(rec, tier)
+        if rules and lp50 is not None and kind == "nasal_plain" and syms[p] == "ن" and q == p and p + 1 < len(syms) \
+                and syms[p + 1] in IZHAR_HALQ and rec["w"] not in tanween_words:
+            a_ = max(0, 2 * spans[p][0] - 6)
+            b_ = min(len(lp50) - 1, 2 * spans[q][1] + 6)
+            peak = float(np.exp(lp50[a_:b_ + 1, exp[p]]).max())
+            if peak < IZHAR_PRESENCE:
+                rec["event"] = {"kind": "nasal_plain", "margin": round(peak, 3), "alt": "absent", "presence": True}
+                _raise(rec, "error")
+                continue                                  # presence replaces the margin test when the noon is not there
         if rules and lp50 is not None and syms[p] in PRESENCE_KINDS:
             a_ = max(0, 2 * spans[p][0] - 6)
             b_ = min(len(lp50) - 1, 2 * spans[q][1] + 6)
@@ -511,7 +525,12 @@ def _vowel_presence(rec, lp50, exp, spans, p, wmap, n_words, align50, dec50):
         tier, alt = ("error" if e <= VOWEL_SUB_CONFIRM else "doubt"), dsym
     elif status == "del" and not word_final:
         tier = "doubt"
-    if c >= VOWEL_SUB_C and e <= VOWEL_SUB_E: tier, alt = "error", comp
+    if c >= VOWEL_SUB_C and e <= VOWEL_SUB_E:
+        # The peaks are read in a window placed by the forced alignment. When a sound before this vowel was not heard (a clipped start,
+        # a swallowed letter) the alignment slips and the window lands on the NEIGHBOUR's vowel (feedback S008A003W01: ذِ judged
+        # 'heard fatha' while the greedy decode read the kasra, and the fatha was the next letter's). So a dominating competitor is an
+        # error only when the greedy decode itself read another vowel here ('sub'); if it read the expected vowel or nothing, it is a doubt.
+        tier, alt = ("error" if status == "sub" else "doubt"), comp
     elif c >= VOWEL_DOUBT_C and tier == "ok": tier, alt = "doubt", comp
     rec["v50"] = {"status": status, "dec": dsym, "comp": comp, "e": round(e, 3), "c": round(c, 3)}
     rec["vowel_peaks"] = {k: round(v, 3) for k, v in pk.items()}
@@ -742,7 +761,8 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
     if lp50 is not None: lp50 = log_softmax(lp50, 1.0)
     # tajweed=False drops only the RULES; the written shadda is tashkeel, so its words are passed on to be judged anyway
     written_shadda = {i for i, w in enumerate(words) if "\u0651" in w["uthmani"]}
-    _tajweed_events(lp_c, exp, spans, ivs, toks, cfg, lp50, speech_rate(exp, spans, tempo), rules=tajweed, written_shadda=written_shadda)
+    tanween_words = {i for i, w in enumerate(words) if any(ch in "\u064b\u064c\u064d" for ch in w["uthmani"])}
+    _tajweed_events(lp_c, exp, spans, ivs, toks, cfg, lp50, speech_rate(exp, spans, tempo), rules=tajweed, written_shadda=written_shadda, tanween_words=tanween_words)
     if ayah_end:
         if continues:
             _wasl_vowel(lp_v, exp, words[-1]["uthmani"], toks)

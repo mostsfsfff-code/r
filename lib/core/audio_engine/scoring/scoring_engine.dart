@@ -502,7 +502,11 @@ AyahJudgement judgeAyah(
     for (int i = 0; i < words.length; i++)
       if (words[i].uthmani.contains('\u0651')) i,
   };
-  _tajweedEvents(lpC, frames, exp, spans, ivs, toks, shift, lp50v, frames50, rate: rate, rules: tajweed, writtenShadda: writtenShadda);
+  final Set<int> tanweenWords = <int>{
+    for (int i = 0; i < words.length; i++)
+      if (words[i].uthmani.contains('\u064b') || words[i].uthmani.contains('\u064c') || words[i].uthmani.contains('\u064d')) i,
+  };
+  _tajweedEvents(lpC, frames, exp, spans, ivs, toks, shift, lp50v, frames50, rate: rate, rules: tajweed, writtenShadda: writtenShadda, tanweenWords: tanweenWords);
   if (ayahEnd) {
     if (continues) {
       _waslVowel(lpV, frames, exp, words.last.uthmani, toks);
@@ -753,7 +757,9 @@ void _vowelPresence(TokenEvidence rec, Float64List lp50, int frames50, List<int>
     tier = Tier.doubt;
   }
   if (c >= _vowelSubC && e <= _vowelSubE) {
-    tier = Tier.error;
+    // The window comes from the forced alignment, which slips when an earlier sound was not heard (see scoring.py): a dominating
+    // competitor is an error only if the greedy decode itself read another vowel here; otherwise it is a doubt.
+    tier = status == 'sub' ? Tier.error : Tier.doubt;
     alt = comp;
   } else if (c >= _vowelDoubtC && tier == Tier.ok) {
     tier = Tier.doubt;
@@ -771,6 +777,9 @@ void _vowelPresence(TokenEvidence rec, Float64List lp50, int frames50, List<int>
 const Map<String, String> _presenceKinds = <String, String>{'ڇ': 'qalqala', '۾': 'iqlab_shafawi', 'ں': 'ghunna_ikhfa'};
 const double _presenceError = 0.03; // peak posterior of the expected sound below this -> the sound is missing
 const double _presenceDoubt = 0.45;
+// Izhar halqi (mirror of scoring.py IZHAR_*): a SUKUN noon (not tanween) before a throat letter must be heard plainly.
+const Set<String> _izharHalq = <String>{'ء', 'ه', 'ع', 'ح', 'غ', 'خ'};
+const double _izharPresence = 0.5; // peak posterior of the noon below this -> error (hidden / missing); correct readings peak >= 0.999
 const double _maddZeroMaxRate = 14.0; // real sounds/s above which a vanished alif is normal (sheikh's mushaf-al-hadr 28-38)
 const double _maddZeroPeak = 0.05; // owner "ما"->"مَ" 0.000; a correct tartil "إلّا" 0.301
 const int _repeatMinCons = 2;
@@ -904,7 +913,7 @@ void _raise(TokenEvidence rec, Tier t) {
 /// doubling of a letter that carries a WRITTEN shadda ([writtenShadda] = the words that have one). The madd lengths, ghunna,
 /// ikhfa / idgham / iqlab and qalqala are skipped. Mirrors _tajweed_events in scoring.py.
 void _tajweedEvents(Float64List lp, int frames, List<int> exp, List<List<int>> spans, Map<int, List<int>> ivs,
-    List<TokenEvidence> toks, _LevelShift shift, Float64List? lp50, int frames50, {double rate = 0.0, bool rules = true, Set<int> writtenShadda = const <int>{}}) {
+    List<TokenEvidence> toks, _LevelShift shift, Float64List? lp50, int frames50, {double rate = 0.0, bool rules = true, Set<int> writtenShadda = const <int>{}, Set<int> tanweenWords = const <int>{}}) {
   const int v50 = kQpsClasses;
   final List<(int, int)>? em50 = lp50 == null ? null : _emissions50(lp50, frames50);
   final List<(int, int)> runs = <(int, int)>[];
@@ -1015,6 +1024,32 @@ void _tajweedEvents(Float64List lp, int frames, List<int> exp, List<List<int>> s
           ..eventAlt = m.$2;
       }
       _raise(rec, t);
+    }
+    if (rules &&
+        lp50 != null &&
+        kind == 'nasal_plain' &&
+        kQpsVocab[exp[p]] == 'ن' &&
+        q == p &&
+        p + 1 < exp.length &&
+        _izharHalq.contains(kQpsVocab[exp[p + 1]]) &&
+        !tanweenWords.contains(rec.word)) {
+      final int a = spans[p][0] * 2 - 6 < 0 ? 0 : spans[p][0] * 2 - 6;
+      final int b = 2 * spans[q][1] + 6 > frames50 - 1 ? frames50 - 1 : 2 * spans[q][1] + 6;
+      double peak = 0;
+      for (int f = a; f <= b; f++) {
+        final double pr = math.exp(lp50[f * v50 + exp[p]]);
+        if (pr > peak) {
+          peak = pr;
+        }
+      }
+      if (peak < _izharPresence) {
+        rec
+          ..eventKind = 'nasal_plain'
+          ..eventMargin = peak
+          ..eventAlt = 'absent';
+        _raise(rec, Tier.error);
+        continue; // presence replaces the margin test when the noon is not there
+      }
     }
     if (rules && lp50 != null && _presenceKinds.containsKey(kQpsVocab[exp[p]])) {
       final String sym = kQpsVocab[exp[p]];

@@ -161,7 +161,20 @@ class RecitationSessionController extends ChangeNotifier {
   final Surah surah;
   final List<Ayah> ayahs;
   final EvaluationMode mode;
-  final bool engineAvailable;
+  /// The acoustic engine is up (it can start after the screen opened: the app no longer waits for it at launch).
+  bool engineAvailable;
+
+  /// The engine is still starting (not failed): the screen says so instead of «غير متاح».
+  bool enginePreparing = false;
+
+  void setEngine({required bool available, required bool preparing}) {
+    if (engineAvailable == available && enginePreparing == preparing) {
+      return;
+    }
+    engineAvailable = available;
+    enginePreparing = preparing;
+    _notify();
+  }
 
   /// Recitation / test mode: the reader may begin ANYWHERE in the surah (any ayah, any word); the first seconds of speech are matched
   /// against the text and the session starts at the place found. Off for the guided memorization, which has its own passage.
@@ -288,7 +301,7 @@ class RecitationSessionController extends ChangeNotifier {
 
   Future<void> startListening() async {
     if (!engineAvailable || !engine.isReady) {
-      errorMessage = 'النموذج الصوتي غير جاهز بعد.';
+      errorMessage = enginePreparing ? 'جارٍ تجهيز الرصد… ثوانٍ قليلة ثم اضغط الميكروفون.' : 'النموذج الصوتي غير جاهز بعد.';
       _notify();
       return;
     }

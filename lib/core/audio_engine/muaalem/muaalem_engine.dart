@@ -330,6 +330,8 @@ class MuaalemEngine {
     // otherwise each measures the other's load. Later launches load the cached choice and start in parallel as before.
     // 0.7.2: no measuring at start-up any more (it ran inside the 120 s start window, so a slow phone could time out and then
     // time out again on every retry because the result was only cached once it finished). Both workers start in parallel.
+    // 0.7.3: the engine is ready as soon as the LIVE worker is. The verify worker (the full-context pass at the end of an ayah) finishes
+    // loading in the background; a session that begins before it is up simply runs on the live worker alone (every use is null-safe).
     final Future<void> verifyStart = startVerify();
     try {
       await _spawn(
@@ -346,7 +348,7 @@ class MuaalemEngine {
       _verify = null;
       rethrow;
     }
-    await verifyStart;
+    unawaited(verifyStart);
     _isReady = true;
   }
 
@@ -1114,9 +1116,63 @@ class _Worker {
     inferSum += ms;
     inferMax = math.max(inferMax, ms);
     lastInferMs = ms;
-    last50 = out50.logits;
+    final Float32List lp50 = _blankSilence(out50.logits, out50.frames, fromFrame, w.frames);
+    last50 = lp50;
     last50Frames = out50.frames;
-    return _to25fps(out50.logits, out50.frames);
+    return _to25fps(lp50, out50.frames);
+  }
+
+  // ---- speechless-window gate and quiet rows (mirror of `whisper_stream.speechless` / `quiet_rows`; 0.7.3) -----------------------
+  // Each pass normalises its window on the window's loudest frame, so a window with only room noise is stretched until the noise looks
+  // like speech and the student writes phantom sounds there; the verify worker commits such a chunk once and the judge then fits the
+  // first words onto the phantoms and blames the real speech (feedback S055A070W03). Frame power = sum(exp(ln mel)) = ~760 * rms^2.
+  static const double _gatePower = 0.1; // a window whose loudest frame is below this has no speech: every row blank (rms ~0.011)
+  static const double _quietPower = 0.06; // a row with 80 ms around it all below this is blank (rms ~0.009)
+  static const int _quietContext = 3; // mel frames either side of the two a 50 fps row covers
+
+  /// [lp] 50 fps log-probs of the window [fromFrame, fromFrame + melFrames) of [cur]. Returns [lp] itself when nothing is silent,
+  /// otherwise a copy with the silent rows set to blank (log 1) and every other class to log 1e-10.
+  Float32List _blankSilence(Float32List lp, int rows, int fromFrame, int melFrames) {
+    if (melFrames <= 0 || rows <= 0) {
+      return lp;
+    }
+    const int v = kQpsClasses;
+    final Float64List power = Float64List(melFrames);
+    final Float32List mel = cur;
+    double peak = 0;
+    for (int t = 0; t < melFrames; t++) {
+      double sum = 0;
+      final int base = (fromFrame + t) * 80;
+      for (int k = 0; k < 80; k++) {
+        sum += math.exp(mel[base + k]);
+      }
+      power[t] = sum;
+      if (sum > peak) {
+        peak = sum;
+      }
+    }
+    final bool speechless = peak < _gatePower;
+    // loud[t] = number of frames in [0, t) that are NOT quiet (prefix counts: a row is quiet when its whole neighbourhood has none)
+    final Int32List loud = Int32List(melFrames + 1);
+    for (int t = 0; t < melFrames; t++) {
+      loud[t + 1] = loud[t] + (power[t] < _quietPower ? 0 : 1);
+    }
+    Float32List? out;
+    for (int j = 0; j < rows; j++) {
+      bool blank = speechless;
+      if (!blank) {
+        final int lo = math.max(0, 2 * j - _quietContext);
+        final int hi = math.min(melFrames, 2 * j + 2 + _quietContext);
+        blank = hi > lo && loud[hi] - loud[lo] == 0;
+      }
+      if (blank) {
+        out ??= Float32List.fromList(lp);
+        for (int c = 0; c < v; c++) {
+          out[j * v + c] = c == 0 ? 0.0 : -23.0;
+        }
+      }
+    }
+    return out ?? lp;
   }
 
   /// 50 fps log-probs -> 25 fps (mirror of `whisper_stream.to_25fps`): non-blank = max over the pair, blank = min, renormalised.

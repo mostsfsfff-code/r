@@ -73,9 +73,9 @@ class Records(unittest.TestCase):
 
 
 class Screens(unittest.TestCase):
-    def test_any_word_opens_the_sheet_in_both_recitation_screens(self):
+    def test_a_judged_word_opens_the_sheet_in_both_recitation_screens(self):
         rec = read("lib/features/memorize_engine/recitation_screen.dart")
-        self.assertIn("onTap: () => _openWord(context, c, ai, i),", rec)
+        self.assertIn("onTap: st == WordStatus.pending ? null : () => _openWord(context, c, ai, i),", rec)
         self.assertIn("showWordSheet(context, snapshot: c.snapshotOf(ai, i), audio: () => c.audioOf(ai))", rec)
         self.assertNotIn("_showWordIssues", rec)
         self.assertIn("showWordSheet(context, snapshot: _c.snapshotOf(ai, i)", read("lib/features/memorize_guide/memorize_guide_screen.dart"))

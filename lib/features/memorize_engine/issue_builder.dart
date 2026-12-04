@@ -218,9 +218,10 @@ WordIssue? _eventIssue(EvidenceNote n, String lead, bool sure) {
     case 'nasal_plain':
       final String tNp = switch (d) {
         'doubled' => 'نُطق الحرف مضاعفًا (كأنه مشدّد) في موضع إظهار.',
+        'absent' => 'لم تُظهر النون الساكنة: أُخفيت أو لم تُسمع، والمطلوب إظهارها واضحة عند حروف الحلق.',
         _ => 'حرف النون/الميم نُطق بغنّة زائدة أو إخفاء في موضع إظهار.',
       };
-      return WordIssue(category: 'الإظهار', text: '$lead$tNp', tip: 'أظهر الحرف دون غنّة زائدة.', hard: sure);
+      return WordIssue(category: 'الإظهار', text: '$lead$tNp', tip: d == 'absent' ? 'انطق النون الساكنة واضحة، دون إخفاء، قبل حروف الحلق (ء هـ ع ح غ خ).' : 'أظهر الحرف دون غنّة زائدة.', hard: sure);
     case 'iqlab_shafawi':
       final String tIq = switch (d) {
         'izhar_n' => 'نطقتَ النون ولم تقلبها ميمًا.',
