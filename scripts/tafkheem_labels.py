@@ -1,7 +1,7 @@
 """Expected tafkheem/tarqeeq label of every phoneme, from the phonetizer's own sifat (pure functions, no `quran_transcript` import: testable).
 
-The phonetizer (`quran_phonetizer(...)`) returns `.phonemes` (the QPS string), `.mappings` (char -> phoneme span) and `.sifat`: one entry per phoneme
-GROUP with `.phonemes_group` and `.tafkheem_or_taqeeq` (mofakham / moraqaq / low_mofakham).  The labels are spread over the phoneme characters and
+The phonetizer (`quran_phonetizer(...)`) returns `.phonemes` (the QPS string), `.mappings` (char -> phoneme span) and `.sifat`: one entry per UNIT (a
+letter together with its vowel, e.g. 'صِ') with `.phonemes` and `.tafkheem_or_taqeeq` (mofakham / moraqaq / low_mofakham).  The labels are spread over the phoneme characters and
 CHECKED against the phoneme string: if the groups do not concatenate to exactly the phonemes (ignoring spaces) nothing is guessed, we stop.
 
 Output per word: {"n": length of the word's phoneme string (as in qps_reference `wasl`), "t": [[offset, code], ...]} for the NON-moraqaq phonemes only
@@ -26,10 +26,12 @@ def char_codes(o):
         raise LabelError("the phonetizer output has no .sifat (library too old or API changed)")
     codes, joined = [], []
     for s in sifat:
-        group = getattr(s, "phonemes_group", None)
+        group = getattr(s, "phonemes", None)                   # the real field (a letter WITH its vowel, e.g. 'صِ'); older name below
+        if group is None:
+            group = getattr(s, "phonemes_group", None)
         raw = getattr(s, "tafkheem_or_taqeeq", None)
         if group is None or raw is None:
-            raise LabelError(f"sifa entry without phonemes_group/tafkheem_or_taqeeq: {s!r}")
+            raise LabelError(f"sifa entry without phonemes/tafkheem_or_taqeeq: {s!r}")
         val = _value(raw)
         if val not in CODES:
             raise LabelError(f"unknown tafkheem value {val!r}")
@@ -64,3 +66,8 @@ def word_records(text, o):
         out.append({"n": len(word), "t": t})
         pos = b + 1
     return out
+
+
+def units(o):
+    """[(unit string, code)] in order: what the sifat CTC heads are trained to emit, one label per unit."""
+    return [(str(getattr(s, "phonemes", None) or getattr(s, "phonemes_group", "")), CODES[_value(s.tafkheem_or_taqeeq)]) for s in o.sifat]

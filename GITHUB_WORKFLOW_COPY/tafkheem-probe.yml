@@ -1,0 +1,48 @@
+name: Tafkheem head probe
+
+# Fast, Python-only (no Flutter, no APK): fetches the tafkheem/tarqeeq head of Hisnlabs/tajweed-v2, checks it belongs to our encoder, runs it on the
+# recordings in the repo and measures its agreement with the phonetizer's labels.  Never touches the shipped model.  Run it by hand: Actions > Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Cache pip downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: tafkheem-probe-pip-${{ runner.os }}-v1
+
+      - name: Install the Python tools
+        run: python3 -m pip install --quiet "onnxruntime==1.23.2" numpy quran-transcript
+
+      - name: Probe the head (fetch, verify against our ONNX, add, run on the recordings, compare with the phonetizer)
+        run: |
+          mkdir -p build/tafkheem
+          python3 scripts/tafkheem_probe.py --onnx models_src/tajweed_v2_hafs_int8.onnx --work build/tafkheem 2>&1 | tee build/tafkheem/log.txt
+          cat build/tafkheem/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build the expected labels for all 6,236 ayahs (informational; fails loudly if they do not line up)
+        continue-on-error: true
+        run: |
+          python3 scripts/build_tafkheem_expected.py --out build/tafkheem/tafkheem_expected.bin 2>&1 | tail -40 | tee build/tafkheem/expected_log.txt
+          cat build/tafkheem/expected_log.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tafkheem-probe
+          path: |
+            build/tafkheem/**
+            !build/tafkheem/model_tafkheem.onnx
+          if-no-files-found: warn

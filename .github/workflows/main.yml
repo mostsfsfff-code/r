@@ -21,10 +21,6 @@ on:
         description: 'ابنِ أيضًا نسخة 32 بت للهواتف القديمة (أبطأ)'
         type: boolean
         default: false
-      tafkheem_probe:
-        description: 'مسبار التفخيم والترقيق: يسحب الرأس من huggingface ويشغّله على التسجيلات ويكتب تقريرًا (لا يمسّ النموذج المشحون)'
-        type: boolean
-        default: false
 
 # A newer push supersedes a still-running build of the same branch (saves minutes).
 concurrency:
@@ -70,26 +66,6 @@ jobs:
 
       - name: Remove stray upload folders (patch/, proj/) so they are never analyzed
         run: rm -rf patch proj
-
-      - name: Tafkheem/tarqeeq head probe (manual runs with tafkheem_probe only; reads huggingface.co, never changes the shipped model, never blocks the build)
-        if: ${{ inputs.tafkheem_probe == true }}
-        continue-on-error: true
-        run: |
-          python3 -m pip install --quiet "onnxruntime==1.23.2" numpy quran-transcript
-          mkdir -p build/tafkheem
-          python3 scripts/tafkheem_probe.py --onnx models_src/tajweed_v2_hafs_int8.onnx --work build/tafkheem 2>&1 | tee build/tafkheem/log.txt
-          cat build/tafkheem/report.md >> "$GITHUB_STEP_SUMMARY" || true
-          python3 scripts/build_tafkheem_expected.py --out build/tafkheem/tafkheem_expected.bin 2>&1 | tail -25 | tee -a build/tafkheem/log.txt
-
-      - name: Upload the tafkheem probe results
-        if: ${{ always() && inputs.tafkheem_probe == true }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: tafkheem-probe
-          path: |
-            build/tafkheem/**
-            !build/tafkheem/model_tafkheem.onnx
-          if-no-files-found: warn
 
       - name: Record toolchain
         run: |

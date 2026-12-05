@@ -42,9 +42,13 @@ def fetch_and_pick(onnx_path, work, out):
     return None, None
 
 
-def decode(lp, vocab):
-    """Greedy CTC: [(frame, class_index)] of the emitted symbols."""
-    a = lp.argmax(1)
+SHORT_VOWELS = "َُِ"
+CLASS_CODE = {1: "M", 2: "R", 3: "L"}      # head class id -> code (inferred from the first probe: 1 heavy, 2 light, 3 'low heavy')
+
+
+def spikes(m):
+    """Greedy CTC: [(frame, class_id)] of the non-blank emissions."""
+    a = m.argmax(1)
     prev, res = -1, []
     for t, c in enumerate(a):
         if c != prev and c != 0:
@@ -53,43 +57,120 @@ def decode(lp, vocab):
     return res
 
 
-def report_clips(onnx_path, wavs, out):
+def head_units(lp, tf, vocab):
+    """The head's own sequence: [(letter, class_id)] -- every tafkheem spike paired with the NEAREST consonant/madd spike of the phoneme head."""
+    ph = [(t, vocab[c]) for t, c in spikes(lp) if vocab[c] not in SHORT_VOWELS]
+    res = []
+    for t, cl in spikes(tf):
+        if ph:
+            res.append((min(ph, key=lambda p: abs(p[0] - t))[1], cl))
+    return res
+
+
+def align(exp, got):
+    """Needleman-Wunsch on letters (match 0, substitution 1, gap 1) -> [(i, j)] of the pairs with EQUAL letters."""
+    n, m = len(exp), len(got)
+    d = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n + 1):
+        d[i][0] = i
+    for j in range(m + 1):
+        d[0][j] = j
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            d[i][j] = min(d[i - 1][j - 1] + (exp[i - 1] != got[j - 1]), d[i - 1][j] + 1, d[i][j - 1] + 1)
+    i, j, pairs = n, m, []
+    while i and j:
+        if d[i][j] == d[i - 1][j - 1] + (exp[i - 1] != got[j - 1]):
+            if exp[i - 1] == got[j - 1]:
+                pairs.append((i - 1, j - 1))
+            i, j = i - 1, j - 1
+        elif d[i][j] == d[i - 1][j] + 1:
+            i -= 1
+        else:
+            j -= 1
+    return pairs[::-1]
+
+
+def clip_outputs(sess, path, W, filt):
+    w = wave.open(path)
+    x = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+    f = W.finish_window(W.raw_frames(x, 0, W.frame_count(len(x)), filt))
+    lp, tf = sess.run(None, {"mel": f[None]})
+    return len(x) / 16000, lp[0][W.LEAD_FRAMES // 2:], tf[0][W.LEAD_FRAMES // 2:]
+
+
+def report_clips(onnx_path, wavs, out, units_for=None):
+    """Per-letter distribution of the head's class; and, when `units_for(path) -> [(unit, code)]` is given, the agreement with the phonetizer's labels."""
     import onnxruntime as ort
     import whisper_stream as W
     import scoring as S
     filt = np.fromfile(os.path.join(ROOT, "assets/frontend/whisper_mel_filters_201x80.f32"), dtype=np.float32).reshape(201, 80)
     sess = ort.InferenceSession(onnx_path, providers=["CPUExecutionProvider"])
-    names = [o.name for o in sess.get_outputs()]
-    assert names == ["logprobs", "tafkheem"], names
+    assert [o.name for o in sess.get_outputs()] == ["logprobs", "tafkheem"]
     vocab = S.VOCAB
-    table = collections.defaultdict(collections.Counter)                   # phoneme symbol -> Counter of tafkheem class ids
+    table = collections.defaultdict(collections.Counter)                   # letter -> Counter of head class ids
+    conf = collections.Counter()                                           # (expected code, head code)
+    per_letter = collections.defaultdict(collections.Counter)              # letter -> Counter of (expected, head)
+    bad = []
+    n_units = n_spikes = n_pairs = 0
     for path in wavs:
-        w = wave.open(path)
-        x = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
-        f = W.finish_window(W.raw_frames(x, 0, W.frame_count(len(x)), filt))
-        lp, tf = sess.run(None, {"mel": f[None]})
-        lp, tf = lp[0][W.LEAD_FRAMES // 2:], tf[0][W.LEAD_FRAMES // 2:]
-        ph = decode(lp, vocab)
-        tcls = tf.argmax(1)
-        k = tf.shape[1]
-        line = []
-        for t, c in ph:
-            lo, hi = max(0, t - 1), min(len(tf), t + 2)
-            win = tf[lo:hi]
-            cid = int(win.max(0).argmax()) if k else -1                    # strongest class around the spike (any class, blank included)
-            sym = vocab[c]
-            table[sym][cid] += 1
-            line.append(f"{sym}{cid}")
-        log(out, f"### {os.path.basename(path)}  ({len(x) / 16000:.1f}s, {len(ph)} phonemes, tafkheem classes {k}, distinct argmax ids {sorted(set(tcls.tolist()))})")
-        log(out, " ".join(line[:90]))
+        secs, lp, tf = clip_outputs(sess, path, W, filt)
+        hu = head_units(lp, tf, vocab)
+        for letter, cl in hu:
+            table[letter][cl] += 1
+        log(out, f"### {os.path.basename(path)}  ({secs:.1f}s, head units {len(hu)})")
+        log(out, " ".join(f"{l}{c}" for l, c in hu))
+        if units_for is not None:
+            try:
+                exp = units_for(path)
+            except Exception as e:
+                log(out, f"   expected labels unavailable: {type(e).__name__}: {e}")
+                continue
+            pairs = align([u[0][0] for u in exp], [l for l, _ in hu])
+            n_units += len(exp)
+            n_spikes += len(hu)
+            n_pairs += len(pairs)
+            for i, j in pairs:
+                e, h = exp[i][1], CLASS_CODE.get(hu[j][1], "?")
+                conf[(e, h)] += 1
+                per_letter[exp[i][0][0]][(e, h)] += 1
+                if e != h:
+                    bad.append((os.path.basename(path)[:16], i, exp[i][0], e, h))
     log(out)
-    log(out, "## per-phoneme distribution of the tafkheem class (id: count) over all clips")
-    for grp, title in ((HEAVY, "always heavy"), (VARIABLE, "context dependent"), ("بتكسفمنهود", "ordinary consonants (reference)")):
+    log(out, "## head class (id:count) per phoneme letter -- ids: 1 heavy, 2 light, 3 low-heavy (inferred)")
+    for grp, title in ((HEAVY, "always heavy"), (VARIABLE, "context dependent"), ("بتكسفمنهود", "ordinary (reference)")):
         log(out, f"### {title}")
         for ch in grp:
             if ch in table:
                 log(out, f"  {ch}: " + ", ".join(f"{i}:{n}" for i, n in table[ch].most_common()))
+    if units_for is not None:
+        log(out)
+        log(out, f"## agreement with the phonetizer: units {n_units}, head spikes {n_spikes}, letter-matched pairs {n_pairs}")
+        for e in "MRL":
+            log(out, f"  expected {e}: " + ", ".join(f"head {h}={conf[(e, h)]}" for h in "MRL?"))
+        tot = sum(conf.values())
+        log(out, f"  overall agreement: {sum(v for (e, h), v in conf.items() if e == h)}/{tot}")
+        log(out, "### by letter (expected->head: count)")
+        for ch in HEAVY + VARIABLE:
+            if ch in per_letter:
+                log(out, f"  {ch}: " + ", ".join(f"{e}->{h}:{n}" for (e, h), n in per_letter[ch].most_common()))
+        log(out, "### disagreements (clip, unit index, unit, expected, head)")
+        for b in bad[:60]:
+            log(out, "  " + " ".join(map(str, b)))
     return table
+
+
+def phonetizer_units_for(path):
+    """[(unit, code)] of the ayah the clip is named after (owner clips 'S_A.wav', feedback clips 'S008A003W01_...')."""
+    import re
+    base = os.path.basename(path)
+    m = re.match(r"^(\d+)_(\d+)\.wav$", base) or re.match(r"^S(\d{3})A(\d{3})", base)
+    s, a = int(m.group(1)), int(m.group(2))
+    from quran_transcript import Aya, quran_phonetizer
+    import build_qps_reference as B
+    import tafkheem_labels as L
+    o = quran_phonetizer(Aya(s, a).get().uthmani, B.MIN, remove_spaces=False)
+    return L.units(o)
 
 
 def main():
@@ -121,7 +202,13 @@ def main():
             except Exception as e:
                 log(out, f"  (config not parsed: {e})")
     wavs = sorted(glob.glob(os.path.join(ROOT, "test/fixtures/owner/*.wav")) + glob.glob(os.path.join(ROOT, "test/fixtures/feedback/*.wav")))
-    report_clips(onnx_with, wavs, out)
+    try:
+        import quran_transcript  # noqa: F401
+        units_for = phonetizer_units_for
+    except Exception as e:
+        log(out, f"(phonetizer unavailable, agreement not measured: {e})")
+        units_for = None
+    report_clips(onnx_with, wavs, out, units_for)
     open(os.path.join(a.work, "report.md"), "w", encoding="utf-8").write("\n".join(out))
 
 

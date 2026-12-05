@@ -189,6 +189,11 @@ class OnnxHead(unittest.TestCase):
 
 class Sifa:
     def __init__(self, group, val):
+        self.phonemes, self.tafkheem_or_taqeeq = group, val      # the real field name
+
+
+class OldSifa:
+    def __init__(self, group, val):
         self.phonemes_group, self.tafkheem_or_taqeeq = group, val
 
 
@@ -207,6 +212,12 @@ class Labels(unittest.TestCase):
         o = Out("ءَ للَ", [Sifa("ء", "moraqaq"), Sifa("َ", "moraqaq"), Sifa("لل", "mofakham"), Sifa("َ", "low_mofakham")])
         self.assertEqual(L.char_codes(o), ["R", "R", "M", "M", "L"])
         self.assertEqual("".join(L.spread(o)), "RR MML")
+
+    def test_units_are_a_letter_with_its_vowel_as_the_real_phonetizer_gives_them(self):
+        o = Out("صِ مَ", [Sifa("صِ", "mofakham"), Sifa("مَ", "moraqaq")])
+        self.assertEqual(L.units(o), [("صِ", "M"), ("مَ", "R")])
+        self.assertEqual(L.char_codes(o), ["M", "M", "R", "R"])
+        self.assertEqual(L.char_codes(Out("ءَ", [OldSifa("ءَ", "moraqaq")])), ["R", "R"])    # the older field name still works
 
     def test_values_may_be_enums_or_strings(self):
         class E:
