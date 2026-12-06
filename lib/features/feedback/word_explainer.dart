@@ -73,6 +73,10 @@ WordExplanation explainWord(WordSnapshot s) {
     case WordStatus.correct:
       headline = 'حكم التطبيق: صحيحة';
       reasons.add('سمع النموذج ${s.tokens.length} صوتًا في هذه الكلمة، ولم يجد فيها خطأً مؤكَّدًا: كل صوت طابق المتوقع أو لم يبلغ مخالفته حدّ الخطأ.');
+      // advisory tafkheem/tarqeeq hints: they never change the verdict, but the reader should see them here
+      for (final WordIssue i in s.issues) {
+        reasons.add('${i.category}: ${i.text} (تنبيه استرشادي لا يغيّر حكم الكلمة).');
+      }
       final List<TokenDiag> scored = s.tokens.where((TokenDiag t) => t.gop != null && t.hard != null).toList();
       if (scored.isNotEmpty) {
         scored.sort((TokenDiag a, TokenDiag b) => (a.gop! - a.hard!).compareTo(b.gop! - b.hard!));
@@ -122,7 +126,7 @@ WordExplanation explainWord(WordSnapshot s) {
     reasons: reasons,
     rows: rows,
     limits: const <String>[
-      'التفخيم والترقيق لا رمز لهما في النموذج: خطأ فيهما قد لا يُرصد.',
+      'التفخيم والترقيق تنبيهٌ استرشادي فقط: يُقارن بتسمية متوقعة، ولا يغيّر حكم الكلمة، وقد يفوته خطأ أو ينبّه على صحيح.',
       'طول المدّ والغنّة يُقدَّران من الصوت، فتختلف دقتهما بحسب السرعة والضجيج.',
       'خطأ خفيف جدًا أو سريع قد لا يظهر في السماع.',
     ],

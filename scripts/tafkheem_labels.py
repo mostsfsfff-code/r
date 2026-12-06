@@ -4,9 +4,12 @@ The phonetizer (`quran_phonetizer(...)`) returns `.phonemes` (the QPS string), `
 letter together with its vowel, e.g. 'صِ') with `.phonemes` and `.tafkheem_or_taqeeq` (mofakham / moraqaq / low_mofakham).  The labels are spread over the phoneme characters and
 CHECKED against the phoneme string: if the groups do not concatenate to exactly the phonemes (ignoring spaces) nothing is guessed, we stop.
 
-Output per word: {"n": length of the word's phoneme string (as in qps_reference `wasl`), "t": [[offset, code], ...]} for the NON-moraqaq phonemes only
-(code M = mofakham, L = low_mofakham; every other phoneme is moraqaq).
+Output per word: {"h": crc32 of the word's phoneme string, "n": its length, "t": [[offset, code], ...]} for the NON-moraqaq phonemes only
+(code M = mofakham, L = low_mofakham; every other phoneme is moraqaq).  The crc lets the app use a word's labels ONLY when its phoneme string (`wasl` in
+qps_reference.bin) is byte-identical to the one the labels were made from: if the two files come from different library versions, such a word is simply
+not judged instead of being judged against shifted labels.
 """
+import zlib
 
 CODES = {"mofakham": "M", "moraqaq": "R", "low_mofakham": "L"}
 
@@ -63,7 +66,7 @@ def word_records(text, o):
         lead = len(raw) - len(raw.lstrip())
         word = raw.strip()
         t = [[i, per[lo + lead + i]] for i in range(len(word)) if per[lo + lead + i] not in ("R", " ")]
-        out.append({"n": len(word), "t": t})
+        out.append({"h": zlib.crc32(word.encode("utf-8")), "n": len(word), "t": t})
         pos = b + 1
     return out
 

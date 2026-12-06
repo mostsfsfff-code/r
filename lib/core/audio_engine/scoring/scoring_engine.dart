@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -80,8 +81,38 @@ class ScoringCalibration {
 }
 
 /// One expected word as stored in `assets/qps_reference.bin`.
+/// Expected tafkheem/tarqeeq label of the phonemes of a word (from the phonetizer, merged into qps_reference.bin by scripts/merge_tafkheem.py):
+/// [codes] maps an offset inside the word's phoneme string to 'M' (mofakham) or 'L' (low mofakham); every other phoneme is moraqaq ('R').
+/// [crc] / [length] identify the exact phoneme string the labels were made for.
+class TafkheemLabels {
+  const TafkheemLabels({required this.crc, required this.length, required this.codes});
+
+  final int crc;
+  final int length;
+  final Map<int, String> codes;
+}
+
+int crc32(String text) {
+  int c = 0xFFFFFFFF;
+  for (final int b in utf8.encode(text)) {
+    c ^= b;
+    for (int k = 0; k < 8; k++) {
+      c = (c & 1) != 0 ? (c >> 1) ^ 0xEDB88320 : c >> 1;
+    }
+  }
+  return (c ^ 0xFFFFFFFF) & 0xFFFFFFFF;
+}
+
 class ExpectedWord {
-  const ExpectedWord({required this.uthmani, required this.wasl, required this.intervals});
+  const ExpectedWord({required this.uthmani, required this.wasl, required this.intervals, this.tafkheem});
+
+  /// Null when the labels are missing; they are used only if [wasl] is exactly the string they were made for (see [tafkheemUsable]).
+  final TafkheemLabels? tafkheem;
+
+  bool get tafkheemUsable {
+    final TafkheemLabels? t = tafkheem;
+    return t != null && t.length == wasl.runes.length && t.crc == crc32(wasl);
+  }
 
   final String uthmani;
 
@@ -126,6 +157,13 @@ class TokenEvidence {
 
   /// For a vowel token: the letter (QPS symbol) that carries it, so the message can say WHICH letter's harakah is wrong.
   String? carrier;
+
+  /// Advisory tafkheem/tarqeeq note (never changes [tier]): the label the phonetizer expects ('M' heavy, 'L' low heavy, 'R' light), the class the head
+  /// heard ('M' | 'R' | 'L'), its confidence in that wrong class and the strength of the expected class in the same window.
+  String? tkExp;
+  String? tkHeard;
+  double? tkConf;
+  double? tkOther;
 
   /// v2 tajweed event verdict ('madd', 'ghunna_ikhfa', 'qalqala', 'sukun', ...) with the evidence behind it.
   String? eventKind;
@@ -331,6 +369,82 @@ List<ExpectedWord> continueForm(List<ExpectedWord> words) {
   return words;
 }
 
+// ---- tafkheem / tarqeeq notes (mirror of `_tafkheem_notes` in scoring.py) -------------------------------------------------------
+const double _tkNoteConf = 0.9; // the head is at least this sure of the WRONG class somewhere in the unit's window ...
+const double _tkNoteGap = 0.3; // ... and the expected class is weaker by at least this much
+const Set<String> _tkLightChecked = <String>{'ر', 'ل', 'ا'}; // a LIGHT expectation is judged only for the context dependent letters
+const int kTafkheemClasses = 4; // blank, mofakham, moraqaq, low mofakham
+
+/// [tk] = log-probs [tkFrames, 4] of the tafkheem head at 50 fps (lead dropped: the time axis of lp50). Advisory only.
+void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<ExpectedWord> words, Float64List tk, int tkFrames, List<TokenEvidence> toks) {
+  const int k = kTafkheemClasses;
+  final Map<int, List<int>> byWord = <int, List<int>>{};
+  for (int p = 0; p < wmap.length; p++) {
+    byWord.putIfAbsent(wmap[p], () => <int>[]).add(p);
+  }
+  for (final MapEntry<int, List<int>> entry in byWord.entries) {
+    final int i = entry.key;
+    final List<int> idx = entry.value;
+    if (i >= words.length || !words[i].tafkheemUsable) {
+      continue;
+    }
+    final List<int> runes = words[i].wasl.runes.toList();
+    final List<int> pos = <int>[
+      for (int q = 0; q < runes.length; q++)
+        if (runes[q] != 0x20) q,
+    ];
+    if (pos.length != idx.length) {
+      continue;
+    }
+    final Map<int, String> codes = words[i].tafkheem!.codes;
+    for (int j = 0; j < idx.length; j++) {
+      final int p = idx[j];
+      final String cls = toks[p].cls;
+      if (cls == 'vowel' || (cls == 'madd' && j > 0 && toks[idx[j - 1]].cls == 'madd')) {
+        continue; // a vowel belongs to its letter's unit; a madd run is judged once
+      }
+      final String sym = kQpsVocab[exp[p]];
+      final String code = codes[pos[j]] ?? 'R';
+      final bool heavyExpected = code == 'M' || code == 'L';
+      if (!heavyExpected && !_tkLightChecked.contains(sym)) {
+        continue;
+      }
+      int e = p;
+      if (cls == 'madd') {
+        int q = j;
+        while (q + 1 < idx.length && toks[idx[q + 1]].cls == 'madd') {
+          q++;
+        }
+        e = idx[q];
+      } else if (j + 1 < idx.length && toks[idx[j + 1]].cls == 'vowel') {
+        e = idx[j + 1];
+      }
+      final int lo = math.max(0, 2 * spans[p][0] - 4);
+      final int hi = math.min(tkFrames, 2 * spans[e][1] + 4);
+      if (hi <= lo) {
+        continue;
+      }
+      double mof = 0, light = 0, low = 0;
+      for (int f = lo; f < hi; f++) {
+        mof = math.max(mof, math.exp(tk[f * k + 1]));
+        light = math.max(light, math.exp(tk[f * k + 2]));
+        low = math.max(low, math.exp(tk[f * k + 3]));
+      }
+      final double heavy = math.max(mof, low);
+      final double wrong = heavyExpected ? light : heavy;
+      final double right = heavyExpected ? heavy : light;
+      final String heard = heavyExpected ? 'R' : (mof >= low ? 'M' : 'L');
+      if (wrong >= _tkNoteConf && right <= wrong - _tkNoteGap) {
+        toks[p]
+          ..tkExp = code
+          ..tkHeard = heard
+          ..tkConf = wrong
+          ..tkOther = right;
+      }
+    }
+  }
+}
+
 void _waslVowel(Float64List lpV, int frames, List<int> exp, String uthmani, List<TokenEvidence> toks) {
   final String? want = finalVowel(uthmani);
   final int last = exp.length - 1;
@@ -379,7 +493,10 @@ AyahJudgement judgeAyah(
   bool tajweed = true,
   bool decisive = false,
   double tempo = 1.0,
+  Float64List? tk50,
+  int tkFrames = 0,
 }) {
+  // tk50 / tkFrames: the tafkheem head at 50 fps (see _tafkheemNotes); null = no tafkheem notes.
   // decisive: no doubt tier (a doubt token is resolved to ok by resolveDoubts; only certain errors colour a word). ayahEnd: the last word of `words` ends the ayah (false for the live prefix of an unfinished ayah). continues: the reciter went on
   // into the next ayah (wasl). tajweed: false = the RULES of tajweed are not judged (madd lengths, ghunna, ikhfa / idgham / iqlab, qalqala); every letter, every harakah, the written shadda, a vowel on a sukun letter, a vanished madd letter, the final vowel and repeated words stay judged (the user's checkbox). Mirrors judge_ayah in scoring.py.
   if (ayahEnd && continues && words.isNotEmpty) {
@@ -516,6 +633,9 @@ AyahJudgement judgeAyah(
   }
 
   _repeatedWords(exp, wmap, dec.tokens, toks);
+  if (tk50 != null && tkFrames > 0) {
+    _tafkheemNotes(exp, spans, wmap, words, tk50, tkFrames, toks);
+  }
   if (decisive) {
     resolveDoubts(toks);
   }

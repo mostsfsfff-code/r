@@ -64,9 +64,10 @@ class ReaderFrame(unittest.TestCase):
         self.assertIn("Icons.remove_rounded", FRAME)
         self.assertNotIn("Slider(", FRAME)
 
-    def test_page_font_does_not_depend_on_the_widest_line(self):
+    def test_page_font_is_one_size_for_the_whole_mushaf(self):
         layout = (ROOT / "lib/features/mushaf/mushaf_page_layout.dart").read_text(encoding="utf-8")
-        self.assertIn("median * 1.06", layout)
+        self.assertIn("final double byWidth = (width - 1) / _pageEm;", layout)       # the page's words do not enter the size
+        self.assertNotIn("median * 1.06", layout)
 
     def test_recitation_screen_has_the_test_button_and_auto_locates(self):
         self.assertIn("autoLocate: widget.mode == EvaluationMode.recite", REC)

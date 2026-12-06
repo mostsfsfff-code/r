@@ -99,12 +99,23 @@ jobs:
           done
           exit $missing
 
-      - name: Prepare and verify the tajweed-v2 student model (committed file, SHA-256 pinned, no network)
-        run: python3 scripts/prepare_tajweed_model.py --out assets/models
+      - name: Prepare and verify the tajweed-v2 student model (committed file + tafkheem head, SHA-256 pinned, no network)
+        run: |
+          python3 -m pip install --quiet numpy
+          python3 scripts/prepare_tajweed_model.py --out assets/models
       - name: Smoke-run the model on the ONNX Runtime version the app ships (catches missing kernels before the APK)
         run: |
           python3 -m pip install --quiet "onnxruntime==1.23.2" numpy
           python3 scripts/smoke_model.py assets/models/muaalem_q8.onnx
+
+      - name: Tafkheem expected labels into the reference (best effort; skipped once assets/qps_reference.bin already carries them)
+        continue-on-error: true
+        run: |
+          if python3 scripts/merge_tafkheem.py --qps assets/qps_reference.bin --check; then echo "labels already merged"; exit 0; fi
+          python3 -m pip install --quiet quran-transcript
+          mkdir -p build
+          python3 scripts/build_tafkheem_expected.py --out build/tafkheem_expected.bin
+          python3 scripts/merge_tafkheem.py --qps assets/qps_reference.bin --labels build/tafkheem_expected.bin --out assets/qps_reference.bin
 
       - name: Cache key for the model pack
         id: model-hash

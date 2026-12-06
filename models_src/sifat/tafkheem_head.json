@@ -1,0 +1,45 @@
+{
+  "repo": "Hisnlabs/tajweed-v2",
+  "revision": "b3b0503d32b4d9a8a0447880b4564fd3e9d69c15",
+  "head_tensors": [
+    "heads.tafkheem_or_taqeeq.weight",
+    "heads.tafkheem_or_taqeeq.bias"
+  ],
+  "head_shape": [
+    4,
+    512
+  ],
+  "phoneme_tensors": [
+    "heads.phonemes.weight",
+    "heads.phonemes.bias"
+  ],
+  "phoneme_shape": [
+    43,
+    512
+  ],
+  "all_head_like_tensors": [
+    "heads.ghonna.bias",
+    "heads.ghonna.weight",
+    "heads.hams_or_jahr.bias",
+    "heads.hams_or_jahr.weight",
+    "heads.istitala.bias",
+    "heads.istitala.weight",
+    "heads.itbaq.bias",
+    "heads.itbaq.weight",
+    "heads.phonemes.bias",
+    "heads.phonemes.weight",
+    "heads.qalqla.bias",
+    "heads.qalqla.weight",
+    "heads.safeer.bias",
+    "heads.safeer.weight",
+    "heads.shidda_or_rakhawa.bias",
+    "heads.shidda_or_rakhawa.weight",
+    "heads.tafashie.bias",
+    "heads.tafashie.weight",
+    "heads.tafkheem_or_taqeeq.bias",
+    "heads.tafkheem_or_taqeeq.weight",
+    "heads.tikraar.bias",
+    "heads.tikraar.weight"
+  ],
+  "config_has_text": true
+}

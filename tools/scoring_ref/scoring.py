@@ -9,7 +9,7 @@ Thresholds in DEFAULT_CALIBRATION are UNCALIBRATED placeholders until tools/scor
 self-test data (spec §7); every report must say so (see `calibration_status`).
 """
 from __future__ import annotations
-import json, math, os
+import json, math, os, zlib
 from dataclasses import dataclass, field
 import numpy as np
 
@@ -699,8 +699,75 @@ def resolve_doubts(toks: list[dict]):
             rec["tier"] = "ok"
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Tafkheem / tarqeeq NOTES (0.7.4).  The student's tafkheem head (class 0 blank, 1 mofakham, 2 moraqaq, 3 low_mofakham; one spike per UNIT = a letter with
+# its vowel, 50 fps) is compared with the phonetizer's label of each unit (`words[i]["tk"]`, merged into qps_reference.bin by scripts/merge_tafkheem.py, used
+# only when the crc of the word's phonemes matches).  The result is ADVISORY: it is written on the token ("tk"), never changes a tier, and shows in the word
+# sheet.  Evidence so far: agreement with the phonetizer 150/152 on correct readings; the head reacted to all four deliberate errors of the owner.
+# ---------------------------------------------------------------------------------------------------------------------
+TK_NOTE_CONF = 0.9           # the head is at least this sure of the WRONG class somewhere in the unit's window ...
+TK_NOTE_GAP = 0.3            # ... and the expected class is weaker by at least this much
+TK_LIGHT_CHECKED = frozenset("رلا")   # a LIGHT expectation is judged only for the letters whose heaviness depends on the context
+TK_CODE = {1: "M", 2: "R", 3: "L"}
+
+
+def _tk_labels_ok(word: dict) -> bool:
+    tk = word.get("tk")
+    if not tk:
+        return False
+    s = word["wasl"]
+    return tk.get("n") == len(s) and (tk.get("h") is None or tk["h"] == zlib.crc32(s.encode("utf-8")))
+
+
+def _tafkheem_notes(toks, exp, spans, wmap, words, tk50):
+    """tk50 [F,4] log-probs of the tafkheem head at 50 fps (lead dropped, same time axis as lp50)."""
+    P = np.exp(np.asarray(tk50, dtype=np.float64))
+    F = len(P)
+    byw: dict[int, list[int]] = {}
+    for p, w in enumerate(wmap):
+        byw.setdefault(w, []).append(p)
+    for i, idx in byw.items():
+        if i >= len(words) or not _tk_labels_ok(words[i]):
+            continue
+        s = words[i]["wasl"]
+        pos = [k for k, ch in enumerate(s) if ch != " "]
+        if len(pos) != len(idx):
+            continue
+        codes = {off: c for off, c in words[i]["tk"]["t"]}
+        for j, p in enumerate(idx):
+            cls = toks[p]["class"]
+            if cls == "vowel" or (cls == "madd" and j and toks[idx[j - 1]]["class"] == "madd"):
+                continue                                              # a vowel belongs to its letter's unit; a madd run is judged once
+            sym = VOCAB[exp[p]]
+            code = codes.get(pos[j], "R")
+            heavy_expected = code in ("M", "L")
+            if not heavy_expected and sym not in TK_LIGHT_CHECKED:
+                continue
+            e = p
+            if cls == "madd":
+                k = j
+                while k + 1 < len(idx) and toks[idx[k + 1]]["class"] == "madd":
+                    k += 1
+                e = idx[k]
+            elif j + 1 < len(idx) and toks[idx[j + 1]]["class"] == "vowel":
+                e = idx[j + 1]
+            lo, hi = max(0, 2 * spans[p][0] - 4), min(F, 2 * spans[e][1] + 4)
+            if hi <= lo:
+                continue
+            w = P[lo:hi]
+            heavy = float(max(w[:, 1].max(), w[:, 3].max()))
+            light = float(w[:, 2].max())
+            if heavy_expected:
+                wrong, right, heard = light, heavy, "R"
+            else:
+                wrong, right, heard = heavy, light, ("M" if w[:, 1].max() >= w[:, 3].max() else "L")
+            if wrong >= TK_NOTE_CONF and right <= wrong - TK_NOTE_GAP:
+                toks[p]["tk"] = {"exp": code, "heard": heard, "conf": round(wrong, 3), "other": round(right, 3)}
+
+
 def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, rate_sps: float | None = None, lp50: np.ndarray | None = None,
-                ayah_end: bool = True, continues: bool = False, tajweed: bool = True, decisive: bool = False, tempo: float = 1.0):
+                ayah_end: bool = True, continues: bool = False, tajweed: bool = True, decisive: bool = False, tempo: float = 1.0,
+                tk50: np.ndarray | None = None):
     """Full-ayah (final-pass) judgement. Returns per-word dicts with tier and per-token evidence.
     ayah_end  : the last word of `words` is the last word of the ayah (False for live prefixes of an unfinished ayah).
     continues : the reciter went on into the next ayah (wasl): the last letter keeps its harakah, a stop is not expected.
@@ -769,6 +836,8 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
         else:
             _waqf_vowel(lp_v, exp, dec, ins, toks)
     _repeated_words(exp, wmap, dec, ins, toks)
+    if tk50 is not None:
+        _tafkheem_notes(toks, exp, spans, wmap, words, tk50)
     if decisive: resolve_doubts(toks)
     order = {"ok": 0, "doubt": 1, "error": 2}
     out = []

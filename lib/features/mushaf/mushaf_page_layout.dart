@@ -29,6 +29,20 @@ const double _markerEmWide = 1.9;
 const double _rubEm = 1.5;
 const double _minFont = 12;
 const double _maxFont = 30;
+
+/// ONE font size for the whole mushaf (0.7.5): `width / _pageEm` on EVERY page, so every page has the same glyphs and the same stroke thickness. It used
+/// to be fitted to the median line of each page, which made the sparse pages (short lines) large and the dense ones small: 17 dp to 30 dp across the
+/// mushaf, page 109 at the top. [_pageEm] is the width, in em of AmiriQuran, of the line the size is fitted to: 13.76 em is exactly page 109's own
+/// (tools/mushaf_line_widths.py measures it), so every page now has the size that page had.  A larger number gives smaller text (less scrolling): 15 em is
+/// 8% smaller, 16.8 em is the old average.  The size is also capped by the height of 15 lines ([_printedLines]) and by [_maxFont], both the same on every page.
+const double _pageEm = 13.76;
+
+/// The most a printed line may be scaled down to fit the page when the text is shown in its printed lines (font scale <= 1). Beyond it the words are poured
+/// again at the SAME size instead, so the size never changes from line to line.
+const double _maxPrintedSqueeze = 1.08;
+
+/// The printed page has 15 lines: the height limit uses 15 on every page (pages 1-2 have fewer lines) so the size cannot depend on the page.
+const int _printedLines = 15;
 const double _footerHeight = 34;
 
 /// Tightest line pitch (line height / font size) that keeps the tashkeel of neighbouring lines apart.
@@ -92,7 +106,7 @@ class _Item {
 
 /// One printed page of the Madinah mushaf, laid out like the book: the 15 lines are exactly the printed lines, each line is
 /// justified to the full width of the page (the words are spread evenly; short closing lines stay centred), the font size
-/// is the largest one at which the widest line of the page still fits, and the lines share the page height evenly.
+/// is the SAME on every page (`width / _pageEm`, also capped by the height of 15 lines), and the lines share the page height evenly.
 /// The result depends ONLY on the box it is given and on [fontScale], so the reading page and the recitation page,
 /// given the same box, lay the page out identically.
 /// [fontScale] <= 1 keeps the printed lines at a smaller size; above 1 the words are re-flowed into more lines at the
@@ -199,40 +213,33 @@ class MushafPageLayout extends StatelessWidget {
             ),
           );
         }
-        double widest = 1;
-        final List<double> lineEms = <double>[];
-        for (final List<_Item>? row in items) {
-          if (row == null || row.isEmpty) {
-            continue;
-          }
-          double em = (row.length - 1) * _gapEm;
-          for (final _Item it in row) {
-            em += it.em;
-          }
-          lineEms.add(em);
-          if (em > widest) {
-            widest = em;
-          }
-        }
-        // The font must NOT depend on the one widest line of the page: a single long line used to shrink the whole page (so some
-        // pages looked small and cramped next to others). The reference is the typical (median) line; a line a little wider than
-        // that is scaled down on its own by the FittedBox of its row (by 6% at most for the whole page).
-        if (lineEms.length >= 4) {
-          lineEms.sort();
-          final double median = lineEms[lineEms.length ~/ 2];
-          if (widest > median * 1.06) {
-            widest = median * 1.06;
-          }
-        }
-        // The largest font at which BOTH the widest line fits the width AND the whole page fits the height (a printed page is
-        // seen whole; it only scrolls when the screen is too short even for the smallest readable font).
+        // The same size on every page: it depends ONLY on the box (width, and height when the screen is too short for 15 lines), never on the words.
         final double room = height - _footerHeight - 6;
-        final double byWidth = (width - 1) / widest;
-        final double byHeight = room / (lines.length * _minLineRatio);
+        final double byWidth = (width - 1) / _pageEm;
+        final double byHeight = room / (_printedLines * _minLineRatio);
         final double fit = (byWidth < byHeight ? byWidth : byHeight).clamp(_minFont, _maxFont).toDouble();
         final double scale = fontScale.clamp(0.5, 2.5).toDouble();
         final double font = fit * scale;
-        final bool reflow = scale > 1.001;
+        bool reflow = scale > 1.001;
+        if (!reflow) {
+          // Printed lines only where they fit without a visible squeeze; otherwise the same words are poured again at the SAME size (page scrolls).
+          double widest = 0;
+          for (final List<_Item>? row in items) {
+            if (row == null || row.isEmpty) {
+              continue;
+            }
+            double em = (row.length - 1) * _gapEm;
+            for (final _Item it in row) {
+              em += it.em;
+            }
+            if (em > widest) {
+              widest = em;
+            }
+          }
+          if (widest * font > width * _maxPrintedSqueeze) {
+            reflow = true;
+          }
+        }
         final List<Widget> rows = reflow ? _reflowRows(context, items, width, font) : _printedRows(context, items, width, font, room);
         return SingleChildScrollView(
           controller: controller,

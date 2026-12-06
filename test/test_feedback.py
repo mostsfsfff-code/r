@@ -24,8 +24,8 @@ class Evidence(unittest.TestCase):
         dec = ENGINE[ENGINE.index("factory TokenDiag.fromWire"):]
         dec = dec[:dec.index("final int p;")]
         top = max(int(m) for m in re.findall(r"\bn\[(\d+)\]", dec))
-        self.assertEqual(n_enc, top + 1)      # 23 fields written, 23 read
-        self.assertEqual(top, 22)
+        self.assertEqual(n_enc, top + 1)      # 26 fields written, 26 read (0.7.4: + tafkheem note, its confidence and the expected class's strength)
+        self.assertEqual(top, 25)
 
     def test_every_word_carries_its_tokens_and_the_ayah_its_decode(self):
         self.assertIn("<Object?>[for (final TokenEvidence t in w.tokens) _diagOf(t)],", ENGINE)

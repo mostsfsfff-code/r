@@ -33,10 +33,22 @@ class QpsReference {
         for (final Object? iv in (w['intervals'] as List<Object?>?) ?? const <Object?>[]) {
           intervals.add(<int>[for (final Object? x in iv! as List<Object?>) (x! as num).toInt()]);
         }
+        TafkheemLabels? labels;
+        final Object? rawTk = w['tk'];
+        if (rawTk is Map<String, Object?>) {
+          final List<Object?> pairs = (rawTk['t'] as List<Object?>?) ?? const <Object?>[];
+          final Map<int, String> codes = pairs.isEmpty ? const <int, String>{} : <int, String>{};
+          for (final Object? pair in pairs) {
+            final List<Object?> pr = pair! as List<Object?>;
+            codes[(pr[0]! as num).toInt()] = pr[1]! as String;
+          }
+          labels = TafkheemLabels(crc: (rawTk['h'] as num?)?.toInt() ?? -1, length: (rawTk['n']! as num).toInt(), codes: codes);
+        }
         words.add(ExpectedWord(
           uthmani: w['uthmani']! as String,
           wasl: w['wasl']! as String,
           intervals: intervals,
+          tafkheem: labels,
         ));
       }
       map[s * 1000 + n] = QpsAyah(surah: s, ayah: n, text: a['text']! as String, words: words);

@@ -76,7 +76,15 @@ class TokenDiag {
     this.carrier,
     this.lCanon,
     this.lAlt,
+    this.tafkheem,
+    this.tafkheemConf,
+    this.tafkheemOther,
   });
+
+  /// Advisory tafkheem note: expected code + heard code ('MR' = heavy expected, light heard), the head's confidence and the expected class's strength.
+  final String? tafkheem;
+  final double? tafkheemConf;
+  final double? tafkheemOther;
 
   factory TokenDiag.fromWire(List<Object?> n) => TokenDiag(
         p: n[0]! as int,
@@ -102,6 +110,9 @@ class TokenDiag {
         carrier: n[20] as String?,
         lCanon: (n[21] as num?)?.toDouble(),
         lAlt: (n[22] as num?)?.toDouble(),
+        tafkheem: n.length > 23 ? n[23] as String? : null,
+        tafkheemConf: n.length > 24 ? (n[24] as num?)?.toDouble() : null,
+        tafkheemOther: n.length > 25 ? (n[25] as num?)?.toDouble() : null,
       );
 
   final int p;
@@ -154,6 +165,7 @@ class TokenDiag {
         'carrier_letter': carrier,
         'loglik_expected': lCanon,
         'loglik_alt': lAlt,
+        if (tafkheem != null) 'tafkheem_note': <String, Object?>{'expected_heard': tafkheem, 'confidence': tafkheemConf, 'expected_class_strength': tafkheemOther},
       };
 }
 
@@ -636,6 +648,11 @@ class _Worker {
   int last50Frames = 0;
   Float64List? lp50Logits; // what the judge gets next (verify role only); lead already dropped
   int lp50Frames = 0;
+  // The tafkheem/tarqeeq head, carried exactly like the 50 fps phoneme stream above (same rows, K = kTafkheemClasses columns).
+  final Float64List stitchedTk = Float64List((_maxSeconds * 50 + 128) * _stretchCap * kTafkheemClasses);
+  int stitchedTkFrames = 0;
+  Float32List? lastTk; // tafkheem rows of the latest _run (null = the model has no such output)
+  Float64List? lpTkLogits; // what the judge gets next, aligned with lp50Logits
   bool suspect = false; // the quick live path doubted a word: a full-context pass decides at the next pause
   int lastVerifySamples = 0;
   int chunkLevel = 0; // index into _chunkLevels (0 = most accurate)
@@ -673,7 +690,9 @@ class _Worker {
     judgeMax = 0;
     stitchedFrames = 0;
     stitched50Frames = 0;
+    stitchedTkFrames = 0;
     lp50Logits = null;
+    lpTkLogits = null;
     lp50Frames = 0;
     suspect = false;
     lastVerifySamples = 0;
@@ -1068,10 +1087,12 @@ class _Worker {
     sFrames = 0;
     stitchedFrames = 0;
     stitched50Frames = 0;
+    stitchedTkFrames = 0;
     cacheLogits = null;
     cacheFrames = 0;
     passSamples = 0;
     lp50Logits = null;
+    lpTkLogits = null;
     lp50Frames = 0;
     lastVerifySamples = 0;
     aheadStreak = 0;
@@ -1119,6 +1140,10 @@ class _Worker {
     final Float32List lp50 = _blankSilence(out50.logits, out50.frames, fromFrame, w.frames);
     last50 = lp50;
     last50Frames = out50.frames;
+    final Float32List? tkRaw = model.lastTafkheem;
+    lastTk = (tkRaw != null && model.lastTafkheemClasses == kTafkheemClasses && tkRaw.length == out50.frames * kTafkheemClasses)
+        ? _blankSilenceN(tkRaw, out50.frames, kTafkheemClasses, fromFrame, w.frames)
+        : null;
     return _to25fps(lp50, out50.frames);
   }
 
@@ -1132,11 +1157,14 @@ class _Worker {
 
   /// [lp] 50 fps log-probs of the window [fromFrame, fromFrame + melFrames) of [cur]. Returns [lp] itself when nothing is silent,
   /// otherwise a copy with the silent rows set to blank (log 1) and every other class to log 1e-10.
-  Float32List _blankSilence(Float32List lp, int rows, int fromFrame, int melFrames) {
+  Float32List _blankSilence(Float32List lp, int rows, int fromFrame, int melFrames) => _blankSilenceN(lp, rows, kQpsClasses, fromFrame, melFrames);
+
+  /// The same mask for any head with [classes] columns (class 0 = blank): the phoneme stream (43) and the tafkheem head (4).
+  Float32List _blankSilenceN(Float32List lp, int rows, int classes, int fromFrame, int melFrames) {
     if (melFrames <= 0 || rows <= 0) {
       return lp;
     }
-    const int v = kQpsClasses;
+    final int v = classes;
     final Float64List power = Float64List(melFrames);
     final Float32List mel = cur;
     double peak = 0;
@@ -1275,6 +1303,14 @@ class _Worker {
             stitched50[dst * v + i] = l50[a50 * v + i];
           }
           stitched50Frames = dst + (b50 - a50);
+          final Float32List? ltk = lastTk;
+          const int k = kTafkheemClasses;
+          if (ltk != null && ltk.length >= b50 * k && (dst + (b50 - a50)) * k <= stitchedTk.length && stitchedTkFrames == dst) {
+            for (int i = 0; i < (b50 - a50) * k; i++) {
+              stitchedTk[dst * k + i] = ltk[a50 * k + i];
+            }
+            stitchedTkFrames = dst + (b50 - a50);
+          }
         }
       }
       stitchedFrames = p.to;
@@ -1293,8 +1329,11 @@ class _Worker {
     if (stitched50Frames > lead50) {
       lp50Logits = Float64List.sublistView(stitched50, lead50 * v, stitched50Frames * v);
       lp50Frames = stitched50Frames - lead50;
+      // the tafkheem rows exist only when EVERY committed chunk had them (same row count as the phoneme stream)
+      lpTkLogits = stitchedTkFrames == stitched50Frames ? Float64List.sublistView(stitchedTk, lead50 * kTafkheemClasses, stitched50Frames * kTafkheemClasses) : null;
     } else {
       lp50Logits = null;
+      lpTkLogits = null;
       lp50Frames = 0;
     }
     return _audioView(stitched, stitchedFrames);
@@ -1388,6 +1427,9 @@ class _Worker {
               t.eventKind == 'madd' ? (t.eventRatio ?? 0).toStringAsFixed(1) : t.eventAlt,
               t.carrier,
             ],
+        // advisory tafkheem/tarqeeq notes (tier ok: they never change a verdict); detail = expected code + heard code, e.g. 'MR' = heavy expected, light heard
+        for (final TokenEvidence t in w.tokens)
+          if (t.tkHeard != null) <Object?>['tafkheem', t.sym, Tier.ok.index, null, null, null, null, 'tafkheem', '${t.tkExp}${t.tkHeard}', null],
       ],
       isVerified,
       // every token of the word with all of its evidence (the "why this verdict?" sheet and the objection record)
@@ -1422,6 +1464,9 @@ class _Worker {
         t.carrier,
         _r2(t.lCanon),
         _r2(t.lAlt),
+        t.tkHeard == null ? null : '${t.tkExp}${t.tkHeard}',
+        _r2(t.tkConf),
+        _r2(t.tkOther),
       ];
 
   List<Object?> _pending(int i, int reachedWord) => <Object?>[-1, i <= reachedWord, const <Object?>[], false];
@@ -1613,6 +1658,8 @@ class _Worker {
       level: level,
       lp50: lp50Logits == null ? null : Float64List.sublistView(lp50Logits!, 0, crop50 * v),
       frames50: lp50Logits == null ? 0 : crop50,
+      tk50: (lp50Logits == null || lpTkLogits == null) ? null : Float64List.sublistView(lpTkLogits!, 0, crop50 * kTafkheemClasses),
+      tkFrames: (lp50Logits == null || lpTkLogits == null) ? 0 : crop50,
       ayahEnd: committed >= nw,
       continues: lastWord >= nw,
       tajweed: tajweed,
@@ -1709,6 +1756,8 @@ class _Worker {
       level: level,
       lp50: l50,
       frames50: l50 == null ? 0 : crop50,
+      tk50: (l50 == null || lpTkLogits == null) ? null : Float64List.sublistView(lpTkLogits!, 0, crop50 * kTafkheemClasses),
+      tkFrames: (l50 == null || lpTkLogits == null) ? 0 : crop50,
       ayahEnd: !partial,
       continues: reachedF >= nw, // the reader went on into the next ayah: wasl, the last letter keeps its harakah
       tajweed: tajweed,

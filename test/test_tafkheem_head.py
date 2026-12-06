@@ -241,8 +241,9 @@ class Labels(unittest.TestCase):
         # characters: a b ' ' c d  -> mappings index by character of the text
         o.mappings = [Map(0, 2), Map(0, 2), Map(2, 2), Map(3, 5), Map(3, 5)]
         recs = L.word_records("ab cd", o)
-        self.assertEqual(recs[0], {"n": 2, "t": []})
-        self.assertEqual(recs[1], {"n": 2, "t": [[0, "M"], [1, "M"]]})
+        import zlib
+        self.assertEqual(recs[0], {"h": zlib.crc32("ءَ".encode()), "n": 2, "t": []})
+        self.assertEqual(recs[1], {"h": zlib.crc32("صَ".encode()), "n": 2, "t": [[0, "M"], [1, "M"]]})
 
 
 if __name__ == "__main__":

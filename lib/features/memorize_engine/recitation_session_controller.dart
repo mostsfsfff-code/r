@@ -685,7 +685,12 @@ class RecitationSessionController extends ChangeNotifier {
     statuses[i] = next;
     _cur.notes[i] = w.notes;
     if (next == WordStatus.correct) {
-      wordIssues.remove(i);
+      final List<WordIssue> advice = buildTafkheemIssues(w.notes); // advisory only: the word stays correct, its sheet shows the hint
+      if (advice.isEmpty) {
+        wordIssues.remove(i);
+      } else {
+        wordIssues[i] = advice;
+      }
     } else {
       wordIssues[i] = _issuesFor(w);
     }

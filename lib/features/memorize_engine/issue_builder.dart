@@ -101,7 +101,8 @@ String? heardLetter(EvidenceNote n) {
 
 /// All issues of one word. A word with a certain error shows ONLY certain findings (never a guess beside them), identical
 /// findings are shown once.
-List<WordIssue> buildWordIssues(List<EvidenceNote> notes) {
+List<WordIssue> buildWordIssues(List<EvidenceNote> allNotes) {
+  final List<EvidenceNote> notes = <EvidenceNote>[for (final EvidenceNote n in allNotes) if (!isTafkheemNote(n)) n];
   final bool anySure = notes.any((EvidenceNote n) => n.tier == Tier.error);
   final List<WordIssue> out = <WordIssue>[];
   final Set<String> seen = <String>{};
@@ -122,6 +123,45 @@ List<WordIssue> buildWordIssues(List<EvidenceNote> notes) {
       text: 'لاحظنا اختلافًا في نطق هذه الكلمة.',
       tip: 'أعد قراءتها ببطء ووضوح.',
     ));
+  }
+  if (!anySure) {
+    out.addAll(buildTafkheemIssues(allNotes)); // advisory: never beside a certain error, which already says what to fix
+  }
+  return out;
+}
+
+/// The advisory tafkheem/tarqeeq notes travel as notes of kind 'tafkheem' (tier ok, detail = expected code + heard code, e.g. 'MR').
+bool isTafkheemNote(EvidenceNote n) => n.eventKind == 'tafkheem';
+
+/// Reciter-facing wording of the tafkheem notes of a word. They are advice from a model head that is right on ~99% of correct readings, so they are
+/// worded as a hint («تنبيه»), never as a mistake; a word that has only such notes stays correct.
+List<WordIssue> buildTafkheemIssues(List<EvidenceNote> notes) {
+  final List<WordIssue> out = <WordIssue>[];
+  final Set<String> seen = <String>{};
+  for (final EvidenceNote n in notes) {
+    if (!isTafkheemNote(n)) {
+      continue;
+    }
+    final String d = n.eventDetail ?? '';
+    if (d.length != 2) {
+      continue;
+    }
+    final String letter = kLetterNames[n.sym] ?? 'الحرف';
+    final bool wantedHeavy = d[0] == 'M' || d[0] == 'L';
+    final WordIssue issue = wantedHeavy
+        ? WordIssue(
+            category: 'التفخيم والترقيق',
+            text: 'تنبيه: المطلوب في «$letter» التفخيم، وسُمع أقرب إلى الترقيق.',
+            tip: 'فخّم الحرف: ارفع مؤخرة اللسان نحو الحنك الأعلى وانطقه بصوت ممتلئ.',
+          )
+        : WordIssue(
+            category: 'التفخيم والترقيق',
+            text: 'تنبيه: المطلوب في «$letter» الترقيق، وسُمع أقرب إلى التفخيم.',
+            tip: 'رقّق الحرف: اخفض مؤخرة اللسان وانطقه بصوت رقيق دون امتلاء.',
+          );
+    if (seen.add(issue.text)) {
+      out.add(issue);
+    }
   }
   return out;
 }

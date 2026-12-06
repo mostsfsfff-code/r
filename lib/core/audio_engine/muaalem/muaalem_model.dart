@@ -166,6 +166,29 @@ class MuaalemModel {
   final OrtSession _session;
   final OrtSessionOptions _options;
 
+  /// The tafkheem/tarqeeq head of the LATEST [run] (`tafkheem` output, `[frames/2, K]` row-major log-probs at 50 fps, K = [lastTafkheemClasses]),
+  /// or null when the model has no such output or it could not be read. A side channel on purpose: the record [run] returns is unchanged.
+  Float32List? lastTafkheem;
+  int lastTafkheemClasses = 0;
+
+  static List<double> _flatten(OrtValue value) {
+    final List<double> flat = <double>[];
+    void walk(Object? v) {
+      if (v is List) {
+        for (final Object? e in v) {
+          walk(e);
+        }
+      } else if (v is num) {
+        flat.add(v.toDouble());
+      } else {
+        throw StateError('عنصر مخرجات غير متوقع: ${v.runtimeType}');
+      }
+    }
+
+    walk(value.value);
+    return flat;
+  }
+
   /// [mel] is `[80, frames]` row-major (channel-first, even [frames]). Returns `[frames/2, 43]` row-major log-probs (50 fps) and the count.
   ({Float32List logits, int frames}) run(Float32List mel, int frames) {
     final OrtValueTensor x = OrtValueTensor.createTensorWithDataList(mel, <int>[1, 80, frames]);
@@ -181,21 +204,24 @@ class MuaalemModel {
       throw StateError('مخرجات النموذج فارغة.');
     }
     final OrtValue first = outputs[0]!;
-    final List<double> flat = <double>[];
-    void walk(Object? v) {
-      if (v is List) {
-        for (final Object? e in v) {
-          walk(e);
+    final List<double> flat = _flatten(first);
+    first.release();
+    // the tafkheem head (second output) is optional: any problem reading it only means "no tafkheem for this pass"
+    lastTafkheem = null;
+    lastTafkheemClasses = 0;
+    if (outputs.length > 1 && outputs[1] != null && flat.isNotEmpty && flat.length % kQpsClasses == 0) {
+      try {
+        final List<double> t = _flatten(outputs[1]!);
+        final int rows = flat.length ~/ kQpsClasses;
+        if (t.isNotEmpty && t.length % rows == 0) {
+          lastTafkheemClasses = t.length ~/ rows;
+          lastTafkheem = Float32List.fromList(t);
         }
-      } else if (v is num) {
-        flat.add(v.toDouble());
-      } else {
-        throw StateError('عنصر مخرجات غير متوقع: ${v.runtimeType}');
+      } catch (_) {
+        lastTafkheem = null;
+        lastTafkheemClasses = 0;
       }
     }
-
-    walk(first.value);
-    first.release();
     for (final OrtValue? o in outputs.skip(1)) {
       o?.release();
     }
