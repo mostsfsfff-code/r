@@ -49,28 +49,63 @@ class Notes(unittest.TestCase):
     def notes(self, r, word):
         return [(t["sym"], t["tk"]) for t in r["words"][word]["tokens"] if "tk" in t]
 
-    def test_a_heavy_ra_where_a_light_one_is_required(self):
+    def judge_path(self, wav, words, decisive=True):
+        w = wave.open(wav)
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+        f = W.finish_window(W.raw_frames(x, 0, W.frame_count(len(x)), self.filt))
+        lp, tf = self.sess.run(None, {"mel": f[None]})
+        lp50 = lp[0][W.LEAD_FRAMES // 2:].astype(np.float64)
+        tk50 = tf[0][W.LEAD_FRAMES // 2:].astype(np.float64)
+        return S.judge_ayah(W.to_25fps(lp50), words, S.Cfg(), lp50=lp50, ayah_end=True, tk50=tk50, decisive=decisive)
+
+    def errors(self, r, word):
+        return [(t["sym"], t["event"]["alt"]) for t in r["words"][word]["tokens"] if t["tier"] == "error" and (t.get("event") or {}).get("kind") == "tafkheem"]
+
+    # ---- CLEAR cases are verdicts (0.7.6) ------------------------------------------------------------------------------------
+    def test_a_heavy_ra_where_a_light_one_is_required_is_an_error(self):
         r = self.judge("S002A049W05", (2, 49), with_labels((2, 49), 4, []))
-        n = self.notes(r, 4)
-        self.assertTrue(any(s == "ر" and tk["exp"] == "R" and tk["heard"] == "M" and tk["conf"] >= 0.9 for s, tk in n), n)
+        self.assertEqual(r["words"][4]["tier"], "error")
+        self.assertIn(("ر", "RM"), self.errors(r, 4))
 
-    def test_a_light_alif_after_the_lam_of_allah(self):
-        r = self.judge("S112A001W03", (112, 1), with_labels((112, 1), 2, range(0, 5)))
-        n = self.notes(r, 2)
-        self.assertTrue(any(s == "ا" and tk["exp"] == "M" and tk["heard"] == "R" for s, tk in n), n)
+    def test_a_light_dad_read_as_dal_is_an_error(self):
+        words = copy.deepcopy(ayat()[(1, 7)]["words"])
+        w = words[8]                                                      # ٱلضَّآلِّينَ: heavy dad, its fatha and the alifs after it
+        heavy = [i for i, ch in enumerate(w["wasl"]) if i < 3 or (ch == "ا" and i < 9)]
+        w["tk"] = {"h": zlib.crc32(w["wasl"].encode("utf-8")), "n": len(w["wasl"]), "t": [[o, "M"] for o in heavy]}
+        r = self.judge_path(os.path.join(FX, "S001A007W09_missed.wav"), words)
+        self.assertEqual(r["words"][8]["tier"], "error")
+        self.assertTrue(any(sym == "ض" and alt == "MR" for sym, alt in self.errors(r, 8)), self.errors(r, 8))
 
-    def test_a_light_sad_or_alif_in_alsirat(self):
+    def test_a_light_sad_is_an_error(self):
         r = self.judge("S001A006W02", (1, 6), with_labels((1, 6), 1, range(0, 9)))
-        n = self.notes(r, 1)
-        self.assertTrue(any(tk["exp"] == "M" and tk["heard"] == "R" for s, tk in n), n)
+        self.assertTrue(any(sym == "ص" and alt == "MR" for sym, alt in self.errors(r, 1)), self.errors(r, 1))
 
-    def test_a_note_never_changes_a_tier_and_a_word_without_labels_gets_none(self):
+    def test_a_light_lam_or_alif_of_allah_is_an_error(self):
+        r = self.judge("S112A001W03", (112, 1), with_labels((112, 1), 2, range(0, 5)))
+        self.assertEqual(r["words"][2]["tier"], "error")
+        self.assertTrue(any(alt == "MR" for sym, alt in self.errors(r, 2)), self.errors(r, 2))
+
+    # ---- what must NOT become an error ------------------------------------------------------------------------------------------
+    def test_the_first_frame_of_a_recording_is_never_an_error(self):
+        # 114:1, a correct reading: the head says "light, p = 1.00" at t = 0 for the heavy qaf of «قُلْ»
+        words = with_labels((114, 1), 0, [0, 1])
+        r = self.judge_path(os.path.join(ROOT, "test", "fixtures", "owner", "114_1.wav"), words)
+        self.assertEqual(self.errors(r, 0), [])
+        self.assertNotEqual(r["words"][0]["tier"], "error")
+
+    def test_a_clip_where_the_head_hears_heavy_gets_no_tafkheem_finding(self):
+        # the owner's second «صِرَٰطَ» (1:7): the head says heavy for sad, ra and alif, so there is nothing to find (limit, documented)
+        words = with_labels((1, 7), 0, range(0, 8))
+        r = self.judge_path(os.path.join(FX, "S001A007W01_missed.wav"), words)
+        self.assertEqual(self.errors(r, 0), [])
+
+    def test_without_the_head_or_with_other_labels_nothing_changes(self):
         words = with_labels((2, 49), 4, [])
-        a, b = self.judge("S002A049W05", (2, 49), words), self.judge("S002A049W05", (2, 49), words, with_head=False)
-        self.assertEqual([w["tier"] for w in a["words"]], [w["tier"] for w in b["words"]])
-        self.assertEqual([[t["tier"] for t in w["tokens"]] for w in a["words"]], [[t["tier"] for t in w["tokens"]] for w in b["words"]])
-        self.assertEqual(sum(1 for w in a["words"] for t in w["tokens"] if "tk" in t and w["word"] != 4), 0)   # only the labelled word is judged
-        self.assertEqual(sum(1 for w in b["words"] for t in w["tokens"] if "tk" in t), 0)                          # no head -> no notes
+        b = self.judge("S002A049W05", (2, 49), words, with_head=False)
+        self.assertEqual(sum(1 for w in b["words"] for t in w["tokens"] if "tk" in t or (t.get("event") or {}).get("kind") == "tafkheem"), 0)
+        a = self.judge("S002A049W05", (2, 49), words)
+        # only the labelled word may change; every other word has the tier it has without the head
+        self.assertEqual([w["tier"] for i, w in enumerate(a["words"]) if i != 4], [w["tier"] for i, w in enumerate(b["words"]) if i != 4])
 
     def test_labels_of_another_phoneme_string_are_ignored(self):
         words = with_labels((2, 49), 4, [])

@@ -373,11 +373,44 @@ List<ExpectedWord> continueForm(List<ExpectedWord> words) {
 const double _tkNoteConf = 0.9; // the head is at least this sure of the WRONG class somewhere in the unit's window ...
 const double _tkNoteGap = 0.3; // ... and the expected class is weaker by at least this much
 const Set<String> _tkLightChecked = <String>{'ر', 'ل', 'ا'}; // a LIGHT expectation is judged only for the context dependent letters
+// A CLEAR case is a verdict, not a hint (mirror of TK_ERR_* in scoring.py): the head is >= _tkErrConf sure of the wrong class AND the expected class is all
+// but absent (<= _tkErrOther) in the unit's window -> tier error, event kind 'tafkheem'. No unit starting within _tkSkipFrames (0.24 s) of the start can be
+// an error: the first frame of a recording is confidently wrong (p = 1.00 at t = 0).
+const double _tkErrConf = 0.95;
+const double _tkErrOther = 0.10;
+const int _tkSkipFrames = 12;
+// The head holds its 'light' class with p = 1.00 over the silence before and after the reading, so only the frames of the SPEAKING span count: from the first
+// to the last frame where the phoneme head is not blank, plus _tkActivePad (mirror of TK_ACTIVE_PAD in scoring.py).
+const int _tkActivePad = 2;
 const int kTafkheemClasses = 4; // blank, mofakham, moraqaq, low mofakham
 
 /// [tk] = log-probs [tkFrames, 4] of the tafkheem head at 50 fps (lead dropped: the time axis of lp50). Advisory only.
-void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<ExpectedWord> words, Float64List tk, int tkFrames, List<TokenEvidence> toks) {
+void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<ExpectedWord> words, Float64List tk, int tkFrames, List<TokenEvidence> toks,
+    Float64List? lp50, int frames50) {
   const int k = kTafkheemClasses;
+  int activeLo = 0;
+  int activeHi = tkFrames - 1;
+  if (lp50 != null && frames50 >= tkFrames) {
+    int first = -1;
+    int last = -1;
+    for (int f = 0; f < tkFrames; f++) {
+      int best = 0;
+      for (int c = 1; c < kQpsClasses; c++) {
+        if (lp50[f * kQpsClasses + c] > lp50[f * kQpsClasses + best]) {
+          best = c;
+        }
+      }
+      if (best != 0) {
+        first = first < 0 ? f : first;
+        last = f;
+      }
+    }
+    if (first < 0) {
+      return; // nothing was said: no evidence
+    }
+    activeLo = math.max(0, first - _tkActivePad);
+    activeHi = math.min(tkFrames - 1, last + _tkActivePad);
+  }
   final Map<int, List<int>> byWord = <int, List<int>>{};
   for (int p = 0; p < wmap.length; p++) {
     byWord.putIfAbsent(wmap[p], () => <int>[]).add(p);
@@ -426,6 +459,9 @@ void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<E
       }
       double mof = 0, light = 0, low = 0;
       for (int f = lo; f < hi; f++) {
+        if (f < activeLo || f > activeHi) {
+          continue; // outside the speaking span the head only echoes the silence
+        }
         mof = math.max(mof, math.exp(tk[f * k + 1]));
         light = math.max(light, math.exp(tk[f * k + 2]));
         low = math.max(low, math.exp(tk[f * k + 3]));
@@ -440,6 +476,14 @@ void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<E
           ..tkHeard = heard
           ..tkConf = wrong
           ..tkOther = right;
+        // a token that already carries a finding (doubt/error of its own) keeps that message: it stays an advisory note
+        if (wrong >= _tkErrConf && right <= _tkErrOther && lo >= _tkSkipFrames && toks[p].tier == Tier.ok) {
+          toks[p]
+            ..eventKind = 'tafkheem'
+            ..eventMargin = wrong
+            ..eventAlt = '$code$heard';
+          _raise(toks[p], Tier.error);
+        }
       }
     }
   }
@@ -634,7 +678,7 @@ AyahJudgement judgeAyah(
 
   _repeatedWords(exp, wmap, dec.tokens, toks);
   if (tk50 != null && tkFrames > 0) {
-    _tafkheemNotes(exp, spans, wmap, words, tk50, tkFrames, toks);
+    _tafkheemNotes(exp, spans, wmap, words, tk50, tkFrames, toks, lp50, frames50);
   }
   if (decisive) {
     resolveDoubts(toks);

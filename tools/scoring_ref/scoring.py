@@ -707,6 +707,13 @@ def resolve_doubts(toks: list[dict]):
 # ---------------------------------------------------------------------------------------------------------------------
 TK_NOTE_CONF = 0.9           # the head is at least this sure of the WRONG class somewhere in the unit's window ...
 TK_NOTE_GAP = 0.3            # ... and the expected class is weaker by at least this much
+# 0.7.6: a CLEAR case is a verdict, not a hint. The head is >= TK_ERR_CONF sure of the wrong class AND the expected class is all but absent
+# (<= TK_ERR_OTHER) in the unit's whole window -> tier "error" with event kind "tafkheem" (a tajweed error, shown with the others).  Evidence: the owner's
+# deliberate errors score 1.00 vs 0.00 (ض read as د, a heavy ra in «فِرْعَوْنَ»); in correct readings the only confident disagreement at the very start of a
+# clip is the first frame of the recording (p = 1.00 at t = 0), so no unit that begins within TK_SKIP_FRAMES (0.24 s) of the start can be an error.
+TK_ERR_CONF = 0.95
+TK_ERR_OTHER = 0.10
+TK_SKIP_FRAMES = 12
 TK_LIGHT_CHECKED = frozenset("رلا")   # a LIGHT expectation is judged only for the letters whose heaviness depends on the context
 TK_CODE = {1: "M", 2: "R", 3: "L"}
 
@@ -719,10 +726,22 @@ def _tk_labels_ok(word: dict) -> bool:
     return tk.get("n") == len(s) and (tk.get("h") is None or tk["h"] == zlib.crc32(s.encode("utf-8")))
 
 
-def _tafkheem_notes(toks, exp, spans, wmap, words, tk50):
-    """tk50 [F,4] log-probs of the tafkheem head at 50 fps (lead dropped, same time axis as lp50)."""
+TK_ACTIVE_PAD = 2            # frames added either side of the speaking span (first .. last non-blank frame of the phoneme head)
+
+
+def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):
+    """tk50 [F,4] log-probs of the tafkheem head at 50 fps (lead dropped, same time axis as lp50).
+    The head holds its "light" class with p = 1.00 over the silence before and after the reading (114:1: frames 0..41 before the first sound), so only the
+    frames of the SPEAKING span count as evidence: from the first to the last frame where the phoneme head is not blank (+ TK_ACTIVE_PAD)."""
     P = np.exp(np.asarray(tk50, dtype=np.float64))
     F = len(P)
+    active = np.ones(F, dtype=bool)
+    if lp50 is not None and len(lp50) >= F:
+        nb = np.nonzero(np.asarray(lp50)[:F].argmax(1) != 0)[0]
+        active[:] = False
+        if len(nb):
+            active[max(0, nb[0] - TK_ACTIVE_PAD):nb[-1] + TK_ACTIVE_PAD + 1] = True
+    P = np.where(active[:, None], P, np.array([1.0, 0.0, 0.0, 0.0]))     # outside the speaking span: blank, no evidence
     byw: dict[int, list[int]] = {}
     for p, w in enumerate(wmap):
         byw.setdefault(w, []).append(p)
@@ -763,6 +782,10 @@ def _tafkheem_notes(toks, exp, spans, wmap, words, tk50):
                 wrong, right, heard = heavy, light, ("M" if w[:, 1].max() >= w[:, 3].max() else "L")
             if wrong >= TK_NOTE_CONF and right <= wrong - TK_NOTE_GAP:
                 toks[p]["tk"] = {"exp": code, "heard": heard, "conf": round(wrong, 3), "other": round(right, 3)}
+                # a token that already carries a finding (doubt/error of its own) keeps that message: it stays an advisory note
+                if wrong >= TK_ERR_CONF and right <= TK_ERR_OTHER and lo >= TK_SKIP_FRAMES and toks[p]["tier"] == "ok":
+                    toks[p]["event"] = {"kind": "tafkheem", "margin": round(wrong, 3), "alt": code + heard}
+                    _raise(toks[p], "error")
 
 
 def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, rate_sps: float | None = None, lp50: np.ndarray | None = None,
@@ -837,7 +860,7 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
             _waqf_vowel(lp_v, exp, dec, ins, toks)
     _repeated_words(exp, wmap, dec, ins, toks)
     if tk50 is not None:
-        _tafkheem_notes(toks, exp, spans, wmap, words, tk50)
+        _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50)
     if decisive: resolve_doubts(toks)
     order = {"ok": 0, "doubt": 1, "error": 2}
     out = []

@@ -102,7 +102,7 @@ String? heardLetter(EvidenceNote n) {
 /// All issues of one word. A word with a certain error shows ONLY certain findings (never a guess beside them), identical
 /// findings are shown once.
 List<WordIssue> buildWordIssues(List<EvidenceNote> allNotes) {
-  final List<EvidenceNote> notes = <EvidenceNote>[for (final EvidenceNote n in allNotes) if (!isTafkheemNote(n)) n];
+  final List<EvidenceNote> notes = <EvidenceNote>[for (final EvidenceNote n in allNotes) if (!isTafkheemAdvice(n)) n];
   final bool anySure = notes.any((EvidenceNote n) => n.tier == Tier.error);
   final List<WordIssue> out = <WordIssue>[];
   final Set<String> seen = <String>{};
@@ -112,7 +112,7 @@ List<WordIssue> buildWordIssues(List<EvidenceNote> allNotes) {
       continue;
     }
     final String lead = sure ? '' : 'غير حاسم: ';
-    final WordIssue issue = _eventIssue(n, lead, sure) ?? _tokenIssue(n, lead, sure);
+    final WordIssue issue = n.eventKind == 'tafkheem' ? _tafkheemError(n, lead, sure) : (_eventIssue(n, lead, sure) ?? _tokenIssue(n, lead, sure));
     if (seen.add('${issue.category}|${issue.text}')) {
       out.add(issue);
     }
@@ -133,6 +133,27 @@ List<WordIssue> buildWordIssues(List<EvidenceNote> allNotes) {
 /// The advisory tafkheem/tarqeeq notes travel as notes of kind 'tafkheem' (tier ok, detail = expected code + heard code, e.g. 'MR').
 bool isTafkheemNote(EvidenceNote n) => n.eventKind == 'tafkheem';
 
+/// The advisory kind (weak evidence, tier ok); a CLEAR case is the same kind with tier error and is an ordinary finding of the word.
+bool isTafkheemAdvice(EvidenceNote n) => isTafkheemNote(n) && n.tier == Tier.ok;
+
+String _tafkheemWhat(EvidenceNote n) {
+  final String letter = kLetterNames[n.sym] ?? 'الحرف';
+  final String d = n.eventDetail ?? '';
+  final bool wantedHeavy = d.isNotEmpty && (d[0] == 'M' || d[0] == 'L');
+  return wantedHeavy ? 'المطلوب في «$letter» التفخيم، وسُمع الترقيق.' : 'المطلوب في «$letter» الترقيق، وسُمع التفخيم.';
+}
+
+String _tafkheemTip(EvidenceNote n) {
+  final String d = n.eventDetail ?? '';
+  return d.isNotEmpty && (d[0] == 'M' || d[0] == 'L')
+      ? 'فخّم الحرف: ارفع مؤخرة اللسان نحو الحنك الأعلى وانطقه بصوت ممتلئ.'
+      : 'رقّق الحرف: اخفض مؤخرة اللسان وانطقه بصوت رقيق دون امتلاء.';
+}
+
+/// A clear tafkheem/tarqeeq mistake: an ordinary, certain finding.
+WordIssue _tafkheemError(EvidenceNote n, String lead, bool sure) =>
+    WordIssue(category: 'التفخيم والترقيق', text: '$lead${_tafkheemWhat(n)}', tip: _tafkheemTip(n), hard: sure);
+
 /// Reciter-facing wording of the tafkheem notes of a word. They are advice from a model head that is right on ~99% of correct readings, so they are
 /// worded as a hint («تنبيه»), never as a mistake; a word that has only such notes stays correct.
 List<WordIssue> buildTafkheemIssues(List<EvidenceNote> notes) {
@@ -142,23 +163,16 @@ List<WordIssue> buildTafkheemIssues(List<EvidenceNote> notes) {
     if (!isTafkheemNote(n)) {
       continue;
     }
-    final String d = n.eventDetail ?? '';
-    if (d.length != 2) {
+    if (!isTafkheemAdvice(n) || (n.eventDetail ?? '').length != 2) {
       continue;
     }
     final String letter = kLetterNames[n.sym] ?? 'الحرف';
-    final bool wantedHeavy = d[0] == 'M' || d[0] == 'L';
-    final WordIssue issue = wantedHeavy
-        ? WordIssue(
-            category: 'التفخيم والترقيق',
-            text: 'تنبيه: المطلوب في «$letter» التفخيم، وسُمع أقرب إلى الترقيق.',
-            tip: 'فخّم الحرف: ارفع مؤخرة اللسان نحو الحنك الأعلى وانطقه بصوت ممتلئ.',
-          )
-        : WordIssue(
-            category: 'التفخيم والترقيق',
-            text: 'تنبيه: المطلوب في «$letter» الترقيق، وسُمع أقرب إلى التفخيم.',
-            tip: 'رقّق الحرف: اخفض مؤخرة اللسان وانطقه بصوت رقيق دون امتلاء.',
-          );
+    final bool wantedHeavy = n.eventDetail![0] == 'M' || n.eventDetail![0] == 'L';
+    final WordIssue issue = WordIssue(
+      category: 'التفخيم والترقيق',
+      text: 'تنبيه: المطلوب في «$letter» ${wantedHeavy ? 'التفخيم، وسُمع أقرب إلى الترقيق' : 'الترقيق، وسُمع أقرب إلى التفخيم'}.',
+      tip: _tafkheemTip(n),
+    );
     if (seen.add(issue.text)) {
       out.add(issue);
     }

@@ -11,6 +11,7 @@ const Set<String> kTajweedKinds = <String>{
   'shadda_idgham',
   'qalqala',
   'waqf_vowel',
+  'tafkheem',
 };
 
 /// [kind] is an engine event kind or a note class ('vowel', 'letter', …).
@@ -31,6 +32,7 @@ const Map<String, String> _labels = <String, String>{
   'shadda_idgham': 'التشديد والإدغام',
   'qalqala': 'القلقلة',
   'waqf_vowel': 'الوقف بالسكون',
+  'tafkheem': 'التفخيم والترقيق',
   'wasl_vowel': 'حركة آخر الكلمة عند الوصل',
   'sukun': 'السكون',
   'vowel': 'الحركة',

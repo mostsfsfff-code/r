@@ -1427,9 +1427,10 @@ class _Worker {
               t.eventKind == 'madd' ? (t.eventRatio ?? 0).toStringAsFixed(1) : t.eventAlt,
               t.carrier,
             ],
-        // advisory tafkheem/tarqeeq notes (tier ok: they never change a verdict); detail = expected code + heard code, e.g. 'MR' = heavy expected, light heard
+        // advisory tafkheem/tarqeeq notes (weaker evidence, tier ok: they never change a verdict); a CLEAR case is an error token with eventKind 'tafkheem' in the
+        // list above. Detail = expected code + heard code, e.g. 'MR' = heavy expected, light heard
         for (final TokenEvidence t in w.tokens)
-          if (t.tkHeard != null) <Object?>['tafkheem', t.sym, Tier.ok.index, null, null, null, null, 'tafkheem', '${t.tkExp}${t.tkHeard}', null],
+          if (t.tkHeard != null && t.tier == Tier.ok) <Object?>['tafkheem', t.sym, Tier.ok.index, null, null, null, null, 'tafkheem', '${t.tkExp}${t.tkHeard}', null],
       ],
       isVerified,
       // every token of the word with all of its evidence (the "why this verdict?" sheet and the objection record)

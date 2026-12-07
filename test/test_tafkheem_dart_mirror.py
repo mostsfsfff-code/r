@@ -33,6 +33,12 @@ class Constants(unittest.TestCase):
         self.assertIn(f"const double _tkNoteGap = {S.TK_NOTE_GAP};", SC)
         self.assertIn("const Set<String> _tkLightChecked = <String>{" + ", ".join(f"'{c}'" for c in "رلا") + "};", SC)
         self.assertIn("const int kTafkheemClasses = 4;", SC)
+        for name, val in (("_tkErrConf", S.TK_ERR_CONF), ("_tkErrOther", S.TK_ERR_OTHER)):
+            m = re.search(r"const double %s = ([0-9.]+);" % name, SC)
+            self.assertIsNotNone(m, name)
+            self.assertEqual(float(m.group(1)), val, name)
+        self.assertIn(f"const int _tkSkipFrames = {S.TK_SKIP_FRAMES};", SC)
+        self.assertIn(f"const int _tkActivePad = {S.TK_ACTIVE_PAD};", SC)
 
     def test_the_crc_algorithm_is_the_standard_one(self):
         for text in ("صصِرَااطَ", "للَااهُ", "", "ءَ"):
@@ -54,14 +60,18 @@ class Rule(unittest.TestCase):
         self.assertIn("2 * spans[p][0] - 4", py)
 
     def test_it_runs_after_repeated_words_and_before_the_decisive_pass_in_both(self):
-        self.assertLess(SC.index("_tafkheemNotes(exp, spans, wmap, words, tk50, tkFrames, toks);"), SC.index("if (decisive) {"))
+        self.assertLess(SC.index("_tafkheemNotes(exp, spans, wmap, words, tk50, tkFrames, toks, lp50, frames50);"), SC.index("if (decisive) {"))
         py = open(os.path.join(ROOT, "tools/scoring_ref/scoring.py"), encoding="utf-8").read()
-        self.assertLess(py.index("_tafkheem_notes(toks, exp, spans, wmap, words, tk50)"), py.index("if decisive: resolve_doubts(toks)"))
+        self.assertLess(py.index("_tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50)"), py.index("if decisive: resolve_doubts(toks)"))
 
-    def test_the_note_never_touches_a_tier(self):
+    def test_only_a_clear_case_raises_a_tier_and_only_on_a_token_with_no_finding_of_its_own(self):
         body = SC[SC.index("void _tafkheemNotes("):SC.index("void _waslVowel(")]
-        self.assertNotIn(".tier", body.replace("toks[p].cls", ""))
-        self.assertNotIn("_raise(", body)
+        self.assertEqual(body.count("_raise("), 1)
+        self.assertIn("if (wrong >= _tkErrConf && right <= _tkErrOther && lo >= _tkSkipFrames && toks[p].tier == Tier.ok) {", body)
+        self.assertIn("..eventKind = 'tafkheem'", body)
+        self.assertIn("if (f < activeLo || f > activeHi) {", body)
+        py = open(os.path.join(ROOT, "tools/scoring_ref/scoring.py"), encoding="utf-8").read()
+        self.assertIn('if wrong >= TK_ERR_CONF and right <= TK_ERR_OTHER and lo >= TK_SKIP_FRAMES and toks[p]["tier"] == "ok":', py)
 
 
 class Plumbing(unittest.TestCase):
