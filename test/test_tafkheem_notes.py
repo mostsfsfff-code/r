@@ -85,6 +85,40 @@ class Notes(unittest.TestCase):
         self.assertEqual(r["words"][2]["tier"], "error")
         self.assertTrue(any(alt == "MR" for sym, alt in self.errors(r, 2)), self.errors(r, 2))
 
+
+    # ---- 0.7.7: no label file needed for the common mistakes (the seven istila letters are heavy; every other plain consonant but ra/lam is light) ----
+    def judge_plain(self, name, key):
+        """The recording judged WITHOUT any tafkheem labels on the words: only the letter rule applies."""
+        return self.judge_path(os.path.join(FX, name), copy.deepcopy(ayat()[key]["words"]))
+
+    def test_without_labels_a_light_sad_dad_and_dal_read_heavy_are_errors(self):
+        cases = (("new_S001A006W02_missed.wav", (1, 6), 1, "ص", "MR"),        # ص read as س
+                 ("new_S001A007W09_missed.wav", (1, 7), 8, "ض", "MR"),        # ض read as د
+                 ("new_S002A009W06_missed.wav", (2, 9), 5, "د", "RM"),        # د read as ض
+                 ("new_S002A011W07_missed.wav", (2, 11), 6, "ض", "MR"),       # ض read as د
+                 ("new_S002A011W11_missed.wav", (2, 11), 10, "ص", "MR"))      # ص read as س
+        for name, key, word, sym, alt in cases:
+            r = self.judge_plain(name, key)
+            self.assertIn((sym, alt), self.errors(r, word), (name, self.errors(r, word)))
+            self.assertEqual(r["words"][word]["tier"], "error", name)
+
+    def test_without_labels_a_correct_heavy_ra_qaf_or_light_letter_is_left_alone(self):
+        for name, key, word in (("new_S002A050W02_missed.wav", (2, 50), 1), ("new_S002A049W09_false.wav", (2, 49), 8)):
+            if not os.path.exists(os.path.join(FX, name)):
+                continue
+            self.assertEqual(self.errors(self.judge_plain(name, key), word), [], name)
+
+    def test_the_owners_correct_readings_have_no_tafkheem_error_without_labels(self):
+        for n in ("109_2", "112_4", "113_2", "114_1", "1_2", "2_5"):
+            key = tuple(int(x) for x in n.split("_"))
+            r = self.judge_path(os.path.join(ROOT, "test", "fixtures", "owner", f"{n}.wav"), copy.deepcopy(ayat()[key]["words"]))
+            self.assertEqual([e for i in range(len(r["words"])) for e in self.errors(r, i)], [], n)
+
+    def test_the_objections_that_were_false_have_no_tafkheem_error_either(self):
+        for name, key in (("S008A003W01_false.wav", (8, 3)), ("S055A070W03_false.wav", (55, 70)), ("S022A011W08_missed.wav", (22, 11))):
+            r = self.judge_plain(name, key)
+            self.assertEqual([e for i in range(len(r["words"])) for e in self.errors(r, i)], [], name)
+
     # ---- what must NOT become an error ------------------------------------------------------------------------------------------
     def test_the_first_frame_of_a_recording_is_never_an_error(self):
         # 114:1, a correct reading: the head says "light, p = 1.00" at t = 0 for the heavy qaf of «قُلْ»

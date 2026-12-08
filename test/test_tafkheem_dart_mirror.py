@@ -31,7 +31,14 @@ class Constants(unittest.TestCase):
     def test_thresholds_match(self):
         self.assertIn(f"const double _tkNoteConf = {S.TK_NOTE_CONF};", SC)
         self.assertIn(f"const double _tkNoteGap = {S.TK_NOTE_GAP};", SC)
-        self.assertIn("const Set<String> _tkLightChecked = <String>{" + ", ".join(f"'{c}'" for c in "رلا") + "};", SC)
+        for dart, py in (("_tkHeavyLetters", S.TK_HEAVY_LETTERS), ("_tkContextLetters", S.TK_CONTEXT_LETTERS), ("_tkPlainLetters", S.TK_PLAIN_LETTERS)):
+            m = re.search(r"const Set<String> %s = <String>\{([^}]*)\};" % dart, SC)
+            self.assertIsNotNone(m, dart)
+            self.assertEqual(set(re.findall(r"'(.)'", m.group(1))), set(py), dart)
+        m = re.search(r"const Map<String, String> _tkPair = <String, String>\{([^}]*)\};", SC)
+        self.assertEqual(dict(re.findall(r"'(.)': '(.)'", m.group(1))), S.TK_PAIR)
+        m = re.search(r"const double _tkHeard = ([0-9.]+);", SC)
+        self.assertEqual(float(m.group(1)), S.TK_HEARD)
         self.assertIn("const int kTafkheemClasses = 4;", SC)
         for name, val in (("_tkErrConf", S.TK_ERR_CONF), ("_tkErrOther", S.TK_ERR_OTHER)):
             m = re.search(r"const double %s = ([0-9.]+);" % name, SC)
@@ -49,11 +56,13 @@ class Constants(unittest.TestCase):
 
 class Rule(unittest.TestCase):
     def test_the_rule_reads_the_same_things(self):
-        for needle in ("final String code = codes[pos[j]] ?? 'R';", "final bool heavyExpected = code == 'M' || code == 'L';",
-                       "if (!heavyExpected && !_tkLightChecked.contains(sym)) {", "final int lo = math.max(0, 2 * spans[p][0] - 4);",
+        for needle in ("code = codes[pos[j]] ?? 'R';", "final bool heavyExpected = code == 'M' || code == 'L';",
+                       "if (code == null || !_tkPlainLetters.contains(sym)) {", "final int lo = math.max(0, 2 * spans[p][0] - 4);",
+                       "code = (sym == 'ا' && prevConsonant != null && _tkHeavyLetters.contains(prevConsonant)) ? 'M' : null;",
+                       "if (heardP < _tkHeard) {",
                        "final int hi = math.min(tkFrames, 2 * spans[e][1] + 4);", "if (wrong >= _tkNoteConf && right <= wrong - _tkNoteGap) {",
                        "final String heard = heavyExpected ? 'R' : (mof >= low ? 'M' : 'L');",
-                       "if (cls == 'vowel' || (cls == 'madd' && j > 0 && toks[idx[j - 1]].cls == 'madd')) {"):
+                       "if (cls == 'madd' && j > 0 && toks[idx[j - 1]].cls == 'madd') {"):
             self.assertIn(needle, SC)
         py = open(os.path.join(ROOT, "tools/scoring_ref/scoring.py"), encoding="utf-8").read()
         self.assertIn("if wrong >= TK_NOTE_CONF and right <= wrong - TK_NOTE_GAP:", py)
@@ -67,11 +76,11 @@ class Rule(unittest.TestCase):
     def test_only_a_clear_case_raises_a_tier_and_only_on_a_token_with_no_finding_of_its_own(self):
         body = SC[SC.index("void _tafkheemNotes("):SC.index("void _waslVowel(")]
         self.assertEqual(body.count("_raise("), 1)
-        self.assertIn("if (wrong >= _tkErrConf && right <= _tkErrOther && lo >= _tkSkipFrames && toks[p].tier == Tier.ok) {", body)
+        self.assertIn("if (wrong >= _tkErrConf && right <= _tkErrOther && lo >= _tkSkipFrames && (toks[p].tier == Tier.ok || toks[p].tier == Tier.doubt)) {", body)
         self.assertIn("..eventKind = 'tafkheem'", body)
         self.assertIn("if (f < activeLo || f > activeHi) {", body)
         py = open(os.path.join(ROOT, "tools/scoring_ref/scoring.py"), encoding="utf-8").read()
-        self.assertIn('if wrong >= TK_ERR_CONF and right <= TK_ERR_OTHER and lo >= TK_SKIP_FRAMES and toks[p]["tier"] == "ok":', py)
+        self.assertIn('if wrong >= TK_ERR_CONF and right <= TK_ERR_OTHER and lo >= TK_SKIP_FRAMES and toks[p]["tier"] in ("ok", "doubt"):', py)
 
 
 class Plumbing(unittest.TestCase):

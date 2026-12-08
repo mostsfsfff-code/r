@@ -714,7 +714,18 @@ TK_NOTE_GAP = 0.3            # ... and the expected class is weaker by at least 
 TK_ERR_CONF = 0.95
 TK_ERR_OTHER = 0.10
 TK_SKIP_FRAMES = 12
-TK_LIGHT_CHECKED = frozenset("رلا")   # a LIGHT expectation is judged only for the letters whose heaviness depends on the context
+# 0.7.7: THE RULE NO LONGER NEEDS THE LABEL FILE FOR THE COMMON MISTAKES.  The seven istila letters are heavy in every context, so with or without the
+# phonetizer's labels a unit of one of them is expected heavy ('M'), and its alif/madd right after it too; every other consonant except ra and lam (whose
+# heaviness depends on the context and needs the labels) is expected light ('R').  Both directions are judged: heavy where light is required (د read as ض, ت as ط,
+# س as ص, ذ as ظ ...) and light where heavy is required (ص as س, ض as د ...).  Labels, when the word has usable ones, replace the rule.
+TK_HEAVY_LETTERS = frozenset("صضطظخغق")
+TK_CONTEXT_LETTERS = frozenset("رل")        # heavy or light by the context: judged only with labels
+# Only plain letters are judged: the special symbols (the qalqala echo ڇ, the nasal marks ں ۾ ...) have no heaviness of their own.
+TK_PLAIN_LETTERS = frozenset("ءبتثجحخدذرزسشصضطظعغفقكلمنهويا")
+# A unit is judged only if the phoneme head really heard its letter, or the letter it is confused with, inside the window: when the forced alignment has
+# slipped (a swallowed letter earlier in the ayah), the window holds other sounds and the head's class there says nothing about this letter.
+TK_PAIR = {"ص": "س", "س": "ص", "ض": "د", "د": "ض", "ط": "ت", "ت": "ط", "ظ": "ذ", "ذ": "ظ", "خ": "ح", "ح": "خ", "غ": "ع", "ع": "غ", "ق": "ك", "ك": "ق"}
+TK_HEARD = 0.5
 TK_CODE = {1: "M", 2: "R", 3: "L"}
 
 
@@ -742,26 +753,44 @@ def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):
         if len(nb):
             active[max(0, nb[0] - TK_ACTIVE_PAD):nb[-1] + TK_ACTIVE_PAD + 1] = True
     P = np.where(active[:, None], P, np.array([1.0, 0.0, 0.0, 0.0]))     # outside the speaking span: blank, no evidence
+    heard_p = np.exp(np.asarray(lp50, dtype=np.float64)[:F]) if lp50 is not None and len(lp50) >= F else None
     byw: dict[int, list[int]] = {}
     for p, w in enumerate(wmap):
         byw.setdefault(w, []).append(p)
     for i, idx in byw.items():
-        if i >= len(words) or not _tk_labels_ok(words[i]):
+        if i >= len(words):
             continue
         s = words[i]["wasl"]
         pos = [k for k, ch in enumerate(s) if ch != " "]
         if len(pos) != len(idx):
             continue
-        codes = {off: c for off, c in words[i]["tk"]["t"]}
+        labelled = _tk_labels_ok(words[i])
+        codes = {off: c for off, c in words[i]["tk"]["t"]} if labelled else {}
+        prev_consonant = None                                          # the last consonant sym before the token, in this word
         for j, p in enumerate(idx):
             cls = toks[p]["class"]
-            if cls == "vowel" or (cls == "madd" and j and toks[idx[j - 1]]["class"] == "madd"):
-                continue                                              # a vowel belongs to its letter's unit; a madd run is judged once
             sym = VOCAB[exp[p]]
-            code = codes.get(pos[j], "R")
-            heavy_expected = code in ("M", "L")
-            if not heavy_expected and sym not in TK_LIGHT_CHECKED:
+            if cls == "vowel":
                 continue
+            if cls == "madd" and j and toks[idx[j - 1]]["class"] == "madd":
+                continue                                              # a madd run is judged once, at its first token
+            if labelled:
+                code = codes.get(pos[j], "R")
+                if cls == "madd" and sym != "ا":
+                    code = None                                       # ya / waw madd: not judged
+            elif cls == "madd":
+                code = "M" if (sym == "ا" and prev_consonant in TK_HEAVY_LETTERS) else None
+            elif sym in TK_HEAVY_LETTERS:
+                code = "M"
+            elif sym in TK_CONTEXT_LETTERS:
+                code = None                                           # needs the labels
+            else:
+                code = "R"
+            if cls != "madd":
+                prev_consonant = sym
+            if code is None or sym not in TK_PLAIN_LETTERS:
+                continue
+            heavy_expected = code in ("M", "L")
             e = p
             if cls == "madd":
                 k = j
@@ -773,6 +802,10 @@ def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):
             lo, hi = max(0, 2 * spans[p][0] - 4), min(F, 2 * spans[e][1] + 4)
             if hi <= lo:
                 continue
+            if heard_p is not None:
+                ids = [CID[c] for c in {sym, TK_PAIR.get(sym, sym)} if c in CID]
+                if float(heard_p[lo:hi][:, ids].max()) < TK_HEARD:
+                    continue                                          # the letter (or its pair) is not in this window: the alignment slipped
             w = P[lo:hi]
             heavy = float(max(w[:, 1].max(), w[:, 3].max()))
             light = float(w[:, 2].max())
@@ -782,8 +815,9 @@ def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):
                 wrong, right, heard = heavy, light, ("M" if w[:, 1].max() >= w[:, 3].max() else "L")
             if wrong >= TK_NOTE_CONF and right <= wrong - TK_NOTE_GAP:
                 toks[p]["tk"] = {"exp": code, "heard": heard, "conf": round(wrong, 3), "other": round(right, 3)}
-                # a token that already carries a finding (doubt/error of its own) keeps that message: it stays an advisory note
-                if wrong >= TK_ERR_CONF and right <= TK_ERR_OTHER and lo >= TK_SKIP_FRAMES and toks[p]["tier"] == "ok":
+                # a token that already carries a finding of its own (an error) keeps that message; a mere doubt (ص/س, ض/د ... confusable pairs) is
+                # exactly what the head settles, so it is replaced by the clear verdict
+                if wrong >= TK_ERR_CONF and right <= TK_ERR_OTHER and lo >= TK_SKIP_FRAMES and toks[p]["tier"] in ("ok", "doubt"):
                     toks[p]["event"] = {"kind": "tafkheem", "margin": round(wrong, 3), "alt": code + heard}
                     _raise(toks[p], "error")
 
