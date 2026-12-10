@@ -119,6 +119,33 @@ class Notes(unittest.TestCase):
             r = self.judge_plain(name, key)
             self.assertEqual([e for i in range(len(r["words"])) for e in self.errors(r, i)], [], name)
 
+
+    # ---- 0.7.8: the verdict comes from ONE pass over all the audio; the committed chunks (what the app commits while you read) miss part of it ----
+    def hybrid(self, name, key):
+        """Phoneme/other verdicts from the chunks the app commits, the tafkheem head from a single full-context pass (what _fullHeads gives the engine)."""
+        import stitch_sim as SS
+        wav = os.path.join(FX, name)
+        w = wave.open(wav)
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+        run = lambda mel: tuple(self.sess.run(None, {"mel": mel}))
+        lp25, lp50, _ = SS.stitched_heads(x, self.filt, run)
+        f = W.finish_window(W.raw_frames(x, 0, W.frame_count(len(x)), self.filt))
+        lpF, tkF = self.sess.run(None, {"mel": f[None]})
+        lpF, tkF = lpF[0][W.LEAD_FRAMES // 2:].astype(np.float64), tkF[0][W.LEAD_FRAMES // 2:].astype(np.float64)
+        n = min(len(lp50), len(tkF))
+        return S.judge_ayah(lp25, copy.deepcopy(ayat()[key]["words"]), S.Cfg(), lp50=lp50, ayah_end=True, tk50=tkF[:n], tk_lp50=lpF[:n], decisive=True)
+
+    def test_the_full_context_pass_finds_the_dad_read_as_dal_and_the_ta_read_heavy(self):
+        r = self.hybrid("new8_S001A007W09_missed.wav", (1, 7))            # ٱلضَّآلِّينَ: ض read as د
+        self.assertTrue(any(sym == "ض" and alt == "MR" for sym, alt in self.errors(r, 8)), self.errors(r, 8))
+        r = self.hybrid("new8_S002A041W03_missed.wav", (2, 41))           # أَنزَلْتُ: ت read as ط
+        self.assertTrue(any(sym == "ت" and alt == "RM" for sym, alt in self.errors(r, 2)), self.errors(r, 2))
+
+    def test_a_slipped_window_is_not_a_verdict(self):
+        # the owner's izhar recording (22:11): the alignment slips after the hidden noon; the windows of three kha hold fa / mim / ha, nothing to do with kha
+        r = self.hybrid("S022A011W08_missed.wav", (22, 11))
+        self.assertEqual([e for i in range(len(r["words"])) for e in self.errors(r, i)], [])
+
     # ---- what must NOT become an error ------------------------------------------------------------------------------------------
     def test_the_first_frame_of_a_recording_is_never_an_error(self):
         # 114:1, a correct reading: the head says "light, p = 1.00" at t = 0 for the heavy qaf of «قُلْ»

@@ -505,6 +505,7 @@ const int _maxSeconds = 90; // chunked decoding has constant cost, so long ayat 
 const int _minFrames = 40; // frames of REAL audio (0.4 s) before the first pass
 const int _leadFrames = WhisperMel.leadFrames; // virtual silence the model expects before the audio (40 mel frames)
 const int _leadOut = _leadFrames ~/ 4; // ... = 10 frames at 25 fps, dropped from what the judge sees
+const int _fullPassMaxFrames = 2960; // 29.6 s of mel frames (lead included): the most one full-context pass may hold (the model takes 30 s)
 const int _minNewSamples = 2400; // a live pass starts as soon as the previous one ended and 0.15 s of new audio exists
 const int _reuseExtraSamples = 4800; // at stop, <= 0.3 s unheard audio never needs a new pass
 const int _reuseMaxExtraSamples = 16000 * 3; // ... and up to 3 s of it if it is quiet (the usual auto-stop case)
@@ -1749,6 +1750,9 @@ class _Worker {
     final Stopwatch jsw = Stopwatch()..start();
     _updateFastMode(reachF.end, reachF.spans, reachedF, reachF.tokens.length);
     final Float64List? l50 = lp50Logits == null ? null : (crop50 == lp50Frames ? lp50Logits : Float64List.sublistView(lp50Logits!, 0, crop50 * v));
+    // the tafkheem decision comes from ONE full-context pass (verify role, tajweed rules on); otherwise from the committed chunks as before
+    final ({Float64List tk, Float64List lp, int frames})? fh = (fullContextRole && tajweed && l50 != null) ? _fullHeads() : null;
+    final int fhN = fh == null ? 0 : math.min(fh.frames, crop50);
     final AyahJudgement j = judgeAyah(
       crop == r.frames ? r.logits : Float64List.sublistView(r.logits, 0, crop * v),
       crop,
@@ -1757,8 +1761,11 @@ class _Worker {
       level: level,
       lp50: l50,
       frames50: l50 == null ? 0 : crop50,
-      tk50: (l50 == null || lpTkLogits == null) ? null : Float64List.sublistView(lpTkLogits!, 0, crop50 * kTafkheemClasses),
-      tkFrames: (l50 == null || lpTkLogits == null) ? 0 : crop50,
+      tk50: fh != null
+          ? Float64List.sublistView(fh.tk, 0, fhN * kTafkheemClasses)
+          : ((l50 == null || lpTkLogits == null) ? null : Float64List.sublistView(lpTkLogits!, 0, crop50 * kTafkheemClasses)),
+      tkFrames: fh != null ? fhN : ((l50 == null || lpTkLogits == null) ? 0 : crop50),
+      tkLp50: fh == null ? null : Float64List.sublistView(fh.lp, 0, fhN * v),
       ayahEnd: !partial,
       continues: reachedF >= nw, // the reader went on into the next ayah: wasl, the last letter keeps its harakah
       tajweed: tajweed,
@@ -1767,6 +1774,41 @@ class _Worker {
     judgeMax = math.max(judgeMax, jsw.elapsedMicroseconds / 1000.0);
     lastDiag = _diagLines(j);
     return (j: j, reached: partial ? committed - 1 : math.min(reachedF, nw - 1));
+  }
+
+  /// 0.7.8 — the tafkheem/tarqeeq head and the phoneme head of ONE pass over ALL the audio (the lead dropped), or null when that is not possible.
+  /// The committed chunks see only ~6 s of context and the head's verdicts degrade with it (measured: 7 of 10 deliberate errors found on chunks, 10 of 10 on a
+  /// full-context pass, no false error either way), so the tafkheem decision alone is taken from this pass; every other verdict keeps its calibrated chunks.
+  /// The model takes at most 30 s: a longer recording keeps the committed chunks' head.
+  ({Float64List tk, Float64List lp, int frames})? _fullHeads() {
+    final int total = curFrames;
+    if (total < 16 || total > _fullPassMaxFrames) {
+      return null;
+    }
+    try {
+      _run(0, total); // sets last50 / last50Frames / lastTk for the window = everything
+      final Float32List? tk = lastTk;
+      final Float32List? lp = last50;
+      final int rows = last50Frames;
+      const int k = kTafkheemClasses;
+      const int v = kQpsClasses;
+      final int lead = 2 * _leadOut;
+      if (tk == null || lp == null || rows <= lead || tk.length != rows * k || lp.length != rows * v) {
+        return null;
+      }
+      final int n = rows - lead;
+      final Float64List tkD = Float64List(n * k);
+      for (int i = 0; i < n * k; i++) {
+        tkD[i] = tk[lead * k + i];
+      }
+      final Float64List lpD = Float64List(n * v);
+      for (int i = 0; i < n * v; i++) {
+        lpD[i] = lp[lead * v + i];
+      }
+      return (tk: tkD, lp: lpD, frames: n);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Final verdict. Instant in the common case: the latest pass is reused when the unheard tail is quiet; the quick

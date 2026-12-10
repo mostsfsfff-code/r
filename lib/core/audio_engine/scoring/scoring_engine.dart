@@ -370,20 +370,26 @@ List<ExpectedWord> continueForm(List<ExpectedWord> words) {
 }
 
 // ---- tafkheem / tarqeeq notes (mirror of `_tafkheem_notes` in scoring.py) -------------------------------------------------------
-const double _tkNoteConf = 0.9; // the head is at least this sure of the WRONG class somewhere in the unit's window ...
-const double _tkNoteGap = 0.3; // ... and the expected class is weaker by at least this much
+const double _tkNoteConf = 0.4; // the head is at least this sure of the WRONG class somewhere in the unit's window ...
+const double _tkNoteGap = 0.2; // ... and the expected class is weaker by at least this much
 // The seven istila letters are heavy in every context: a unit of one of them (and the alif right after it) is expected heavy, with or without the labels; every
 // other plain consonant except ra and lam (context dependent: labels only) is expected light. Mirror of TK_HEAVY_LETTERS / TK_PLAIN_LETTERS / TK_PAIR in scoring.py.
 const Set<String> _tkHeavyLetters = <String>{'ص', 'ض', 'ط', 'ظ', 'خ', 'غ', 'ق'};
 const Set<String> _tkContextLetters = <String>{'ر', 'ل'};
 const Set<String> _tkPlainLetters = <String>{'ء', 'ب', 'ت', 'ث', 'ج', 'ح', 'خ', 'د', 'ذ', 'ر', 'ز', 'س', 'ش', 'ص', 'ض', 'ط', 'ظ', 'ع', 'غ', 'ف', 'ق', 'ك', 'ل', 'م', 'ن', 'ه', 'و', 'ي', 'ا'};
-const Map<String, String> _tkPair = <String, String>{'ص': 'س', 'س': 'ص', 'ض': 'د', 'د': 'ض', 'ط': 'ت', 'ت': 'ط', 'ظ': 'ذ', 'ذ': 'ظ', 'خ': 'ح', 'ح': 'خ', 'غ': 'ع', 'ع': 'غ', 'ق': 'ك', 'ك': 'ق'};
-const double _tkHeard = 0.5; // the phoneme head's probability of the letter (or its pair) in the unit's window
+// A unit is judged only if the phoneme head heard, inside the unit's window, the unit's own letter or a letter it is CONFUSED with (mirror of TK_FAMILY in
+// scoring.py): a window with no sound, or with an unrelated letter, is a slipped alignment and says nothing about this unit.
+const Map<String, String> _tkFamily = <String, String>{
+  'ص': 'سزش', 'س': 'صشز', 'ض': 'دظذ', 'د': 'ضتذ', 'ط': 'تد', 'ت': 'طدث', 'ظ': 'ذزض', 'ذ': 'ظزد',
+  'خ': 'حك', 'ح': 'خه', 'غ': 'عق', 'ع': 'غء', 'ق': 'كءغ', 'ك': 'قخ', 'ر': 'ل', 'ل': 'ر',
+};
+// A LIGHT expectation is judged only for the letters whose heavy reading is a real mistake (mirror of TK_LIGHT_CHECKED).
+const Set<String> _tkLightChecked = <String>{'س', 'د', 'ت', 'ذ', 'ك', 'ح', 'ر', 'ل', 'ا'};
 // A CLEAR case is a verdict, not a hint (mirror of TK_ERR_* in scoring.py): the head is >= _tkErrConf sure of the wrong class AND the expected class is all
 // but absent (<= _tkErrOther) in the unit's window -> tier error, event kind 'tafkheem'. No unit starting within _tkSkipFrames (0.24 s) of the start can be
 // an error: the first frame of a recording is confidently wrong (p = 1.00 at t = 0).
-const double _tkErrConf = 0.95;
-const double _tkErrOther = 0.10;
+const double _tkErrConf = 0.60; // 0.7.8 (was 0.95 / 0.10): a full-context pass finds 10/10 deliberate errors at 0.60 / 0.30 with no false error on the clean readings
+const double _tkErrOther = 0.30;
 const int _tkSkipFrames = 12;
 // The head holds its 'light' class with p = 1.00 over the silence before and after the reading, so only the frames of the SPEAKING span count: from the first
 // to the last frame where the phoneme head is not blank, plus _tkActivePad (mirror of TK_ACTIVE_PAD in scoring.py).
@@ -471,6 +477,9 @@ void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<E
         continue;
       }
       final bool heavyExpected = code == 'M' || code == 'L';
+      if (!heavyExpected && !_tkLightChecked.contains(sym)) {
+        continue;
+      }
       int e = p;
       if (cls == 'madd') {
         int q = j;
@@ -487,16 +496,25 @@ void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<E
         continue;
       }
       if (lp != null) {
-        // the phoneme head must have heard the letter, or the one it is confused with, in this window (else the alignment has slipped)
-        final String pairSym = _tkPair[sym] ?? sym;
-        final List<int> ids = <int>[kQpsVocab.indexOf(sym), if (pairSym != sym) kQpsVocab.indexOf(pairSym)].where((int v) => v >= 0).toList();
-        double heardP = 0;
-        for (int f = lo; f < hi; f++) {
-          for (final int id in ids) {
-            heardP = math.max(heardP, math.exp(lp[f * kQpsClasses + id]));
+        // the phoneme head must have heard, inside this window, this letter or one it is confused with (else the alignment has slipped)
+        final String family = _tkFamily[sym] ?? '';
+        bool explained = false;
+        for (int f = lo; f < hi && !explained; f++) {
+          int best = 0;
+          for (int c = 1; c < kQpsClasses; c++) {
+            if (lp[f * kQpsClasses + c] > lp[f * kQpsClasses + best]) {
+              best = c;
+            }
+          }
+          if (best == 0) {
+            continue;
+          }
+          final String heardSym = kQpsVocab[best];
+          if (_tkPlainLetters.contains(heardSym) && (heardSym == sym || family.contains(heardSym))) {
+            explained = true;
           }
         }
-        if (heardP < _tkHeard) {
+        if (!explained) {
           continue;
         }
       }
@@ -583,6 +601,7 @@ AyahJudgement judgeAyah(
   double tempo = 1.0,
   Float64List? tk50,
   int tkFrames = 0,
+  Float64List? tkLp50,
 }) {
   // tk50 / tkFrames: the tafkheem head at 50 fps (see _tafkheemNotes); null = no tafkheem notes.
   // decisive: no doubt tier (a doubt token is resolved to ok by resolveDoubts; only certain errors colour a word). ayahEnd: the last word of `words` ends the ayah (false for the live prefix of an unfinished ayah). continues: the reciter went on
@@ -722,7 +741,8 @@ AyahJudgement judgeAyah(
 
   _repeatedWords(exp, wmap, dec.tokens, toks);
   if (tk50 != null && tkFrames > 0) {
-    _tafkheemNotes(exp, spans, wmap, words, tk50, tkFrames, toks, lp50, frames50);
+    // tkLp50 = the phoneme stream of the SAME pass as tk50 (the full-context pass); without it the committed chunks' stream is used
+    _tafkheemNotes(exp, spans, wmap, words, tk50, tkFrames, toks, tkLp50 ?? lp50, tkLp50 != null ? tkFrames : frames50);
   }
   if (decisive) {
     resolveDoubts(toks);

@@ -705,14 +705,14 @@ def resolve_doubts(toks: list[dict]):
 # only when the crc of the word's phonemes matches).  The result is ADVISORY: it is written on the token ("tk"), never changes a tier, and shows in the word
 # sheet.  Evidence so far: agreement with the phonetizer 150/152 on correct readings; the head reacted to all four deliberate errors of the owner.
 # ---------------------------------------------------------------------------------------------------------------------
-TK_NOTE_CONF = 0.9           # the head is at least this sure of the WRONG class somewhere in the unit's window ...
-TK_NOTE_GAP = 0.3            # ... and the expected class is weaker by at least this much
+TK_NOTE_CONF = 0.4           # the head is at least this sure of the WRONG class somewhere in the unit's window ...
+TK_NOTE_GAP = 0.2            # ... and the expected class is weaker by at least this much
 # 0.7.6: a CLEAR case is a verdict, not a hint. The head is >= TK_ERR_CONF sure of the wrong class AND the expected class is all but absent
 # (<= TK_ERR_OTHER) in the unit's whole window -> tier "error" with event kind "tafkheem" (a tajweed error, shown with the others).  Evidence: the owner's
 # deliberate errors score 1.00 vs 0.00 (ض read as د, a heavy ra in «فِرْعَوْنَ»); in correct readings the only confident disagreement at the very start of a
 # clip is the first frame of the recording (p = 1.00 at t = 0), so no unit that begins within TK_SKIP_FRAMES (0.24 s) of the start can be an error.
-TK_ERR_CONF = 0.95
-TK_ERR_OTHER = 0.10
+TK_ERR_CONF = 0.60           # 0.7.8 (was 0.95 / 0.10): on 10 deliberate-error recordings and 9 clean ones a full-context pass finds 10/10 at 0.60/0.30 with no false error
+TK_ERR_OTHER = 0.30
 TK_SKIP_FRAMES = 12
 # 0.7.7: THE RULE NO LONGER NEEDS THE LABEL FILE FOR THE COMMON MISTAKES.  The seven istila letters are heavy in every context, so with or without the
 # phonetizer's labels a unit of one of them is expected heavy ('M'), and its alif/madd right after it too; every other consonant except ra and lam (whose
@@ -722,10 +722,15 @@ TK_HEAVY_LETTERS = frozenset("صضطظخغق")
 TK_CONTEXT_LETTERS = frozenset("رل")        # heavy or light by the context: judged only with labels
 # Only plain letters are judged: the special symbols (the qalqala echo ڇ, the nasal marks ں ۾ ...) have no heaviness of their own.
 TK_PLAIN_LETTERS = frozenset("ءبتثجحخدذرزسشصضطظعغفقكلمنهويا")
-# A unit is judged only if the phoneme head really heard its letter, or the letter it is confused with, inside the window: when the forced alignment has
-# slipped (a swallowed letter earlier in the ayah), the window holds other sounds and the head's class there says nothing about this letter.
-TK_PAIR = {"ص": "س", "س": "ص", "ض": "د", "د": "ض", "ط": "ت", "ت": "ط", "ظ": "ذ", "ذ": "ظ", "خ": "ح", "ح": "خ", "غ": "ع", "ع": "غ", "ق": "ك", "ك": "ق"}
-TK_HEARD = 0.5
+# A unit is judged only if the phoneme head heard, inside the unit's window, the unit's own letter or a letter it is CONFUSED with (TK_FAMILY: the emphatic
+# pairs ص/س ض/د ط/ت ظ/ذ and their neighbours in the mouth).  A window with no sound, or with a letter that has nothing to do with this one (فَ, مَ, ه in the window
+# of a خ), is a slipped alignment and says nothing about this unit.  Measured on the owner's recordings: every genuine substitution is a family member
+# (س for ص, د for ض, ط for ت, ض for د ...), every false verdict of the earlier rules had an empty window or an unrelated letter.
+TK_FAMILY = {"ص": "سزش", "س": "صشز", "ض": "دظذ", "د": "ضتذ", "ط": "تد", "ت": "طدث", "ظ": "ذزض", "ذ": "ظزد", "خ": "حك", "ح": "خه", "غ": "عق", "ع": "غء",
+             "ق": "كءغ", "ك": "قخ", "ر": "ل", "ل": "ر"}
+# A LIGHT expectation is judged only for the letters whose heavy reading is a real mistake: the light partners of the istila letters (س د ت ذ ك ح) and, with
+# labels, ra / lam / alif.  Other letters (the pharyngeals ع ه, و ج ف ن ...) take colour from a heavy neighbour and would only raise false alarms.
+TK_LIGHT_CHECKED = frozenset("سدتذكح") | frozenset("رلا")
 TK_CODE = {1: "M", 2: "R", 3: "L"}
 
 
@@ -740,7 +745,7 @@ def _tk_labels_ok(word: dict) -> bool:
 TK_ACTIVE_PAD = 2            # frames added either side of the speaking span (first .. last non-blank frame of the phoneme head)
 
 
-def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):
+def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):   # lp50: the phoneme stream OF THE SAME PASS as tk50
     """tk50 [F,4] log-probs of the tafkheem head at 50 fps (lead dropped, same time axis as lp50).
     The head holds its "light" class with p = 1.00 over the silence before and after the reading (114:1: frames 0..41 before the first sound), so only the
     frames of the SPEAKING span count as evidence: from the first to the last frame where the phoneme head is not blank (+ TK_ACTIVE_PAD)."""
@@ -753,7 +758,7 @@ def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):
         if len(nb):
             active[max(0, nb[0] - TK_ACTIVE_PAD):nb[-1] + TK_ACTIVE_PAD + 1] = True
     P = np.where(active[:, None], P, np.array([1.0, 0.0, 0.0, 0.0]))     # outside the speaking span: blank, no evidence
-    heard_p = np.exp(np.asarray(lp50, dtype=np.float64)[:F]) if lp50 is not None and len(lp50) >= F else None
+    am50 = np.asarray(lp50)[:F].argmax(1) if lp50 is not None and len(lp50) >= F else None
     byw: dict[int, list[int]] = {}
     for p, w in enumerate(wmap):
         byw.setdefault(w, []).append(p)
@@ -791,6 +796,8 @@ def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):
             if code is None or sym not in TK_PLAIN_LETTERS:
                 continue
             heavy_expected = code in ("M", "L")
+            if not heavy_expected and sym not in TK_LIGHT_CHECKED:
+                continue
             e = p
             if cls == "madd":
                 k = j
@@ -802,10 +809,10 @@ def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):
             lo, hi = max(0, 2 * spans[p][0] - 4), min(F, 2 * spans[e][1] + 4)
             if hi <= lo:
                 continue
-            if heard_p is not None:
-                ids = [CID[c] for c in {sym, TK_PAIR.get(sym, sym)} if c in CID]
-                if float(heard_p[lo:hi][:, ids].max()) < TK_HEARD:
-                    continue                                          # the letter (or its pair) is not in this window: the alignment slipped
+            if am50 is not None:
+                heard = {VOCAB[c] for c in am50[lo:hi] if c != 0 and VOCAB[c] in TK_PLAIN_LETTERS}
+                if not (sym in heard or (heard & set(TK_FAMILY.get(sym, "")))):
+                    continue                                          # nothing in this window is this letter or its confusion: the alignment slipped
             w = P[lo:hi]
             heavy = float(max(w[:, 1].max(), w[:, 3].max()))
             light = float(w[:, 2].max())
@@ -824,7 +831,7 @@ def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):
 
 def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, rate_sps: float | None = None, lp50: np.ndarray | None = None,
                 ayah_end: bool = True, continues: bool = False, tajweed: bool = True, decisive: bool = False, tempo: float = 1.0,
-                tk50: np.ndarray | None = None):
+                tk50: np.ndarray | None = None, tk_lp50: np.ndarray | None = None):
     """Full-ayah (final-pass) judgement. Returns per-word dicts with tier and per-token evidence.
     ayah_end  : the last word of `words` is the last word of the ayah (False for live prefixes of an unfinished ayah).
     continues : the reciter went on into the next ayah (wasl): the last letter keeps its harakah, a stop is not expected.
@@ -894,7 +901,7 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
             _waqf_vowel(lp_v, exp, dec, ins, toks)
     _repeated_words(exp, wmap, dec, ins, toks)
     if tk50 is not None:
-        _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50)
+        _tafkheem_notes(toks, exp, spans, wmap, words, tk50, tk_lp50 if tk_lp50 is not None else lp50)
     if decisive: resolve_doubts(toks)
     order = {"ok": 0, "doubt": 1, "error": 2}
     out = []
