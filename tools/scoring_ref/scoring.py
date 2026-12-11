@@ -745,6 +745,146 @@ def _tk_labels_ok(word: dict) -> bool:
 TK_ACTIVE_PAD = 2            # frames added either side of the speaking span (first .. last non-blank frame of the phoneme head)
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# 0.9.7 — tafkheem / tarqeeq decided by ORDER, not by window maxima.   (root causes found on the owner's six objection records, 2026-12-10)
+#   1. A unit's evidence used to be the max of the head's probabilities over a +-4 frame window, and the OPPOSITE class counted as "the expected class is
+#      present" even when that spike belonged to the NEXT unit («مُسْتَقِيم»: M for the sin at 3.24 s, R of the ta 2 frames later -> the sin was never flagged).
+#      Now the head's spikes (greedy CTC peaks) are ASSIGNED to the expected units in order (one spike serves one unit, edit-distance DP over time distance),
+#      and a unit is judged by the spike it owns.
+#   2. A heavy letter read light is very often heard by the PHONEME head as its light partner (ط->ت, ص->س, ض->د, ظ->ذ, ق->ك) while the tafkheem head emits NO spike
+#      for it (7:1 «صراط»: ت heard, no spike).  That is now evidence of its own (TK_PARTNER): partner heard and own letter not heard = tarqeeq, error.
+#   3. Two levels of proof: STRONG (the owned spike is >= TK_STRONG sure of the wrong class) or CORROBORATED (>= TK_CORR and the phoneme head heard the
+#      partner letter).  Weaker evidence (>= TK_NOTE_CONF) makes the token a DOUBT: in a quick (live-window) pass that keeps the word from being finalised, so it
+#      waits for the full-context pass (which resolves doubts: `resolve_doubts`); in the full-context pass a doubt becomes "ok".
+# ---------------------------------------------------------------------------------------------------------------------
+TK_STRONG = 0.80
+TK_CORR = 0.50
+TK_HOLD = 0.35               # weaker than that is no evidence at all; between TK_HOLD and the proof levels the token is a DOUBT (held for the full-context pass)
+TK_SPIKE_MIN = 0.30          # a head peak weaker than this is not a spike
+TK_PAD = 4                   # frames (50 fps) of slack either side of a unit's span when pairing it with a spike
+TK_MAX_GAP = 14              # a spike farther than this from a unit's padded span cannot belong to it (0.28 s)
+TK_C_MISS = 0.5              # DP: a unit without a spike
+TK_C_EXTRA = 0.5             # DP: a spike without a unit
+TK_PARTNER = {"ص": "س", "ض": "د", "ط": "ت", "ظ": "ذ", "ق": "ك", "س": "ص", "د": "ض", "ت": "ط", "ذ": "ظ", "ك": "ق"}
+
+
+def _tk_spikes(P, am):
+    """Greedy-CTC peaks of the tafkheem head: [(frame, class, prob)] one per run of the same non-blank argmax (frame = the run's most confident one)."""
+    out, f, F = [], 0, len(P)
+    while f < F:
+        c = int(am[f])
+        if c == 0:
+            f += 1
+            continue
+        g, best = f, f
+        while g < F and int(am[g]) == c:
+            if P[g, c] > P[best, c]:
+                best = g
+            g += 1
+        out.append((best, c, float(P[best, c])))
+        f = g
+    return out
+
+
+def _tk_gap(u, f):
+    lo, hi = u["lo"] - TK_PAD, u["hi"] + TK_PAD
+    return 0 if lo <= f <= hi else (lo - f if f < lo else f - hi)
+
+
+def _tk_assign(units, spikes):
+    """Order-preserving assignment of spikes to units (edit-distance DP). Returns [spike index or None] per unit."""
+    n, m = len(units), len(spikes)
+    INF = 1e18
+    dp = [[INF] * (m + 1) for _ in range(n + 1)]
+    bt = [[0] * (m + 1) for _ in range(n + 1)]
+    dp[0][0] = 0.0
+    for i in range(n + 1):
+        for j in range(m + 1):
+            if i == 0 and j == 0:
+                continue
+            best, b = INF, 0
+            if i > 0 and dp[i - 1][j] + TK_C_MISS < best:
+                best, b = dp[i - 1][j] + TK_C_MISS, 1
+            if j > 0 and dp[i][j - 1] + TK_C_EXTRA < best:
+                best, b = dp[i][j - 1] + TK_C_EXTRA, 2
+            if i > 0 and j > 0:
+                g = _tk_gap(units[i - 1], spikes[j - 1][0])
+                if g <= TK_MAX_GAP:
+                    c = dp[i - 1][j - 1] + 0.9 * g / TK_MAX_GAP
+                    if c < best:
+                        best, b = c, 3
+            dp[i][j], bt[i][j] = best, b
+    own: list = [None] * n
+    i, j = n, m
+    while i > 0 or j > 0:
+        b = bt[i][j]
+        if b == 3:
+            own[i - 1] = j - 1
+            i, j = i - 1, j - 1
+        elif b == 1:
+            i -= 1
+        else:
+            j -= 1
+    return own
+
+
+def _tk_units(toks, exp, spans, wmap, words):
+    """Every UNIT of the expected phonemes (what the head emits one spike for): a letter with its vowel, a doubled letter run, a madd run.
+    [{p, e, w, sym, cls, code (M/L/R, or None = not judged), lo, hi (50 fps)}]"""
+    byw: dict[int, list[int]] = {}
+    for p, w in enumerate(wmap):
+        byw.setdefault(w, []).append(p)
+    units = []
+    for i in sorted(byw):
+        idx = byw[i]
+        if i >= len(words):
+            continue
+        s = words[i]["wasl"]
+        pos = [k for k, ch in enumerate(s) if ch != " "]
+        aligned = len(pos) == len(idx)
+        labelled = aligned and _tk_labels_ok(words[i])
+        codes = {off: c for off, c in words[i]["tk"]["t"]} if labelled else {}
+        prev_consonant = None
+        j = 0
+        while j < len(idx):
+            p = idx[j]
+            cls = toks[p]["class"]
+            sym = VOCAB[exp[p]]
+            if cls == "vowel":
+                j += 1
+                continue
+            k = j
+            if cls == "madd":
+                while k + 1 < len(idx) and toks[idx[k + 1]]["class"] == "madd":
+                    k += 1
+                e = idx[k]
+            else:
+                while k + 1 < len(idx) and toks[idx[k + 1]]["class"] in ("consonant", "ghunna") and exp[idx[k + 1]] == exp[p]:
+                    k += 1                                             # a doubled letter (shadda) is ONE unit
+                if k + 1 < len(idx) and toks[idx[k + 1]]["class"] == "vowel":
+                    k += 1
+                e = idx[k]
+            code = None
+            if aligned:
+                if labelled:
+                    code = codes.get(pos[j], "R")
+                    if cls == "madd" and sym != "ا":
+                        code = None
+                elif cls == "madd":
+                    code = "M" if (sym == "ا" and prev_consonant in TK_HEAVY_LETTERS) else None
+                elif sym in TK_HEAVY_LETTERS:
+                    code = "M"
+                elif sym in TK_CONTEXT_LETTERS:
+                    code = None
+                else:
+                    code = "R"
+            if cls != "madd":
+                prev_consonant = sym
+            units.append({"p": p, "e": e, "w": i, "sym": sym, "cls": cls, "code": code, "lo": 2 * spans[p][0], "hi": 2 * spans[e][1]})
+            j = k + 1
+    return units
+
+
 def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):   # lp50: the phoneme stream OF THE SAME PASS as tk50
     """tk50 [F,4] log-probs of the tafkheem head at 50 fps (lead dropped, same time axis as lp50).
     The head holds its "light" class with p = 1.00 over the silence before and after the reading (114:1: frames 0..41 before the first sound), so only the
@@ -752,81 +892,59 @@ def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):   # lp50: t
     P = np.exp(np.asarray(tk50, dtype=np.float64))
     F = len(P)
     active = np.ones(F, dtype=bool)
-    if lp50 is not None and len(lp50) >= F:
-        nb = np.nonzero(np.asarray(lp50)[:F].argmax(1) != 0)[0]
+    am50 = np.asarray(lp50)[:F].argmax(1) if lp50 is not None and len(lp50) >= F else None
+    if am50 is not None:
+        nb = np.nonzero(am50 != 0)[0]
         active[:] = False
         if len(nb):
             active[max(0, nb[0] - TK_ACTIVE_PAD):nb[-1] + TK_ACTIVE_PAD + 1] = True
     P = np.where(active[:, None], P, np.array([1.0, 0.0, 0.0, 0.0]))     # outside the speaking span: blank, no evidence
-    am50 = np.asarray(lp50)[:F].argmax(1) if lp50 is not None and len(lp50) >= F else None
-    byw: dict[int, list[int]] = {}
-    for p, w in enumerate(wmap):
-        byw.setdefault(w, []).append(p)
-    for i, idx in byw.items():
-        if i >= len(words):
+    spikes = [sp for sp in _tk_spikes(P, P.argmax(1)) if sp[2] >= TK_SPIKE_MIN]
+    units = _tk_units(toks, exp, spans, wmap, words)
+    own = _tk_assign(units, spikes)
+    for ui, u in enumerate(units):
+        code, sym, p = u["code"], u["sym"], u["p"]
+        if code is None or sym not in TK_PLAIN_LETTERS:
             continue
-        s = words[i]["wasl"]
-        pos = [k for k, ch in enumerate(s) if ch != " "]
-        if len(pos) != len(idx):
+        heavy_expected = code in ("M", "L")
+        if not heavy_expected and sym not in TK_LIGHT_CHECKED:
             continue
-        labelled = _tk_labels_ok(words[i])
-        codes = {off: c for off, c in words[i]["tk"]["t"]} if labelled else {}
-        prev_consonant = None                                          # the last consonant sym before the token, in this word
-        for j, p in enumerate(idx):
-            cls = toks[p]["class"]
-            sym = VOCAB[exp[p]]
-            if cls == "vowel":
-                continue
-            if cls == "madd" and j and toks[idx[j - 1]]["class"] == "madd":
-                continue                                              # a madd run is judged once, at its first token
-            if labelled:
-                code = codes.get(pos[j], "R")
-                if cls == "madd" and sym != "ا":
-                    code = None                                       # ya / waw madd: not judged
-            elif cls == "madd":
-                code = "M" if (sym == "ا" and prev_consonant in TK_HEAVY_LETTERS) else None
-            elif sym in TK_HEAVY_LETTERS:
-                code = "M"
-            elif sym in TK_CONTEXT_LETTERS:
-                code = None                                           # needs the labels
-            else:
-                code = "R"
-            if cls != "madd":
-                prev_consonant = sym
-            if code is None or sym not in TK_PLAIN_LETTERS:
-                continue
-            heavy_expected = code in ("M", "L")
-            if not heavy_expected and sym not in TK_LIGHT_CHECKED:
-                continue
-            e = p
-            if cls == "madd":
-                k = j
-                while k + 1 < len(idx) and toks[idx[k + 1]]["class"] == "madd":
-                    k += 1
-                e = idx[k]
-            elif j + 1 < len(idx) and toks[idx[j + 1]]["class"] == "vowel":
-                e = idx[j + 1]
-            lo, hi = max(0, 2 * spans[p][0] - 4), min(F, 2 * spans[e][1] + 4)
-            if hi <= lo:
-                continue
-            if am50 is not None:
-                heard = {VOCAB[c] for c in am50[lo:hi] if c != 0 and VOCAB[c] in TK_PLAIN_LETTERS}
-                if not (sym in heard or (heard & set(TK_FAMILY.get(sym, "")))):
-                    continue                                          # nothing in this window is this letter or its confusion: the alignment slipped
-            w = P[lo:hi]
-            heavy = float(max(w[:, 1].max(), w[:, 3].max()))
-            light = float(w[:, 2].max())
+        lo, hi = max(0, u["lo"] - 4), min(F, u["hi"] + 4)
+        if hi <= lo:
+            continue
+        heard = set()
+        if am50 is not None:
+            heard = {VOCAB[c] for c in am50[lo:hi] if c != 0 and VOCAB[c] in TK_PLAIN_LETTERS}
+            if not (sym in heard or (heard & set(TK_FAMILY.get(sym, "")))):
+                continue                                              # nothing in this window is this letter or its confusion: the alignment slipped
+        partner = TK_PARTNER.get(sym)
+        if heavy_expected:
+            corroborated = partner is not None and partner in heard and sym not in heard      # the light partner heard INSTEAD of the heavy letter
+        else:
+            corroborated = partner is not None and partner in heard                             # the heavy partner heard next to the light letter
+        wrong = right = 0.0
+        heard_code = None
+        k = own[ui]
+        if k is not None:
+            f = spikes[k][0]
+            row = P[f]
             if heavy_expected:
-                wrong, right, heard = light, heavy, "R"
+                wrong, right, heard_code = float(row[2]), float(row[1] + row[3]), "R"
             else:
-                wrong, right, heard = heavy, light, ("M" if w[:, 1].max() >= w[:, 3].max() else "L")
-            if wrong >= TK_NOTE_CONF and right <= wrong - TK_NOTE_GAP:
-                toks[p]["tk"] = {"exp": code, "heard": heard, "conf": round(wrong, 3), "other": round(right, 3)}
-                # a token that already carries a finding of its own (an error) keeps that message; a mere doubt (ص/س, ض/د ... confusable pairs) is
-                # exactly what the head settles, so it is replaced by the clear verdict
-                if wrong >= TK_ERR_CONF and right <= TK_ERR_OTHER and lo >= TK_SKIP_FRAMES and toks[p]["tier"] in ("ok", "doubt"):
-                    toks[p]["event"] = {"kind": "tafkheem", "margin": round(wrong, 3), "alt": code + heard}
-                    _raise(toks[p], "error")
+                wrong, right = float(row[1] + row[3]), float(row[2])
+                heard_code = "M" if row[1] >= row[3] else "L"
+        strong = wrong >= TK_STRONG
+        corr = wrong >= TK_CORR and corroborated
+        # no spike of its own, but the phoneme head heard the light partner of a heavy letter and not the letter itself (ط->ت): tarqeeq, as the ear hears it
+        silent = k is None and heavy_expected and corroborated
+        if strong or corr or silent:
+            toks[p]["tk"] = {"exp": code, "heard": "R" if silent else heard_code, "conf": round(wrong, 3), "other": round(right, 3)}
+            if u["lo"] >= TK_SKIP_FRAMES and toks[p]["tier"] in ("ok", "doubt"):
+                toks[p]["event"] = {"kind": "tafkheem", "margin": round(wrong, 3), "alt": code + toks[p]["tk"]["heard"]}
+                _raise(toks[p], "error")
+        elif wrong >= TK_HOLD or (k is None and heavy_expected and partner is not None and partner in heard):
+            toks[p]["tk"] = {"exp": code, "heard": heard_code or "R", "conf": round(wrong, 3), "other": round(right, 3)}
+            _raise(toks[p], "doubt")                                   # held for the full-context pass; a full-context (decisive) pass resolves it to ok
 
 
 def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, rate_sps: float | None = None, lp50: np.ndarray | None = None,

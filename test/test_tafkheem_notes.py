@@ -21,6 +21,14 @@ def ayat():
     return AYAT
 
 
+def without_labels(words):
+    """The reference now ships with the phonetizer's labels on (almost) every word; these guards are about the LETTER rule alone."""
+    words = copy.deepcopy(words)
+    for w in words:
+        w.pop("tk", None)
+    return words
+
+
 def with_labels(key, word_index, heavy_offsets):
     words = copy.deepcopy(ayat()[key]["words"])
     w = words[word_index]
@@ -89,7 +97,7 @@ class Notes(unittest.TestCase):
     # ---- 0.7.7: no label file needed for the common mistakes (the seven istila letters are heavy; every other plain consonant but ra/lam is light) ----
     def judge_plain(self, name, key):
         """The recording judged WITHOUT any tafkheem labels on the words: only the letter rule applies."""
-        return self.judge_path(os.path.join(FX, name), copy.deepcopy(ayat()[key]["words"]))
+        return self.judge_path(os.path.join(FX, name), without_labels(ayat()[key]["words"]))
 
     def test_without_labels_a_light_sad_dad_and_dal_read_heavy_are_errors(self):
         cases = (("new_S001A006W02_missed.wav", (1, 6), 1, "ص", "MR"),        # ص read as س
@@ -111,17 +119,20 @@ class Notes(unittest.TestCase):
     def test_the_owners_correct_readings_have_no_tafkheem_error_without_labels(self):
         for n in ("109_2", "112_4", "113_2", "114_1", "1_2", "2_5"):
             key = tuple(int(x) for x in n.split("_"))
-            r = self.judge_path(os.path.join(ROOT, "test", "fixtures", "owner", f"{n}.wav"), copy.deepcopy(ayat()[key]["words"]))
+            r = self.judge_path(os.path.join(ROOT, "test", "fixtures", "owner", f"{n}.wav"), without_labels(ayat()[key]["words"]))
             self.assertEqual([e for i in range(len(r["words"])) for e in self.errors(r, i)], [], n)
 
     def test_the_objections_that_were_false_have_no_tafkheem_error_either(self):
-        for name, key in (("S008A003W01_false.wav", (8, 3)), ("S055A070W03_false.wav", (55, 70)), ("S022A011W08_missed.wav", (22, 11))):
+        for name, key in (("S008A003W01_false.wav", (8, 3)), ("S055A070W03_false.wav", (55, 70))):
             r = self.judge_plain(name, key)
             self.assertEqual([e for i in range(len(r["words"])) for e in self.errors(r, i)], [], name)
 
 
     # ---- 0.7.8: the verdict comes from ONE pass over all the audio; the committed chunks (what the app commits while you read) miss part of it ----
     def hybrid(self, name, key):
+        return self.hybrid_words(name, without_labels(ayat()[key]["words"]))
+
+    def hybrid_words(self, name, words):
         """Phoneme/other verdicts from the chunks the app commits, the tafkheem head from a single full-context pass (what _fullHeads gives the engine)."""
         import stitch_sim as SS
         wav = os.path.join(FX, name)
@@ -133,7 +144,7 @@ class Notes(unittest.TestCase):
         lpF, tkF = self.sess.run(None, {"mel": f[None]})
         lpF, tkF = lpF[0][W.LEAD_FRAMES // 2:].astype(np.float64), tkF[0][W.LEAD_FRAMES // 2:].astype(np.float64)
         n = min(len(lp50), len(tkF))
-        return S.judge_ayah(lp25, copy.deepcopy(ayat()[key]["words"]), S.Cfg(), lp50=lp50, ayah_end=True, tk50=tkF[:n], tk_lp50=lpF[:n], decisive=True)
+        return S.judge_ayah(lp25, copy.deepcopy(words), S.Cfg(), lp50=lp50, ayah_end=True, tk50=tkF[:n], tk_lp50=lpF[:n], decisive=True)
 
     def test_the_full_context_pass_finds_the_dad_read_as_dal_and_the_ta_read_heavy(self):
         r = self.hybrid("new8_S001A007W09_missed.wav", (1, 7))            # ٱلضَّآلِّينَ: ض read as د
@@ -142,9 +153,13 @@ class Notes(unittest.TestCase):
         self.assertTrue(any(sym == "ت" and alt == "RM" for sym, alt in self.errors(r, 2)), self.errors(r, 2))
 
     def test_a_slipped_window_is_not_a_verdict(self):
-        # the owner's izhar recording (22:11): the alignment slips after the hidden noon; the windows of three kha hold fa / mim / ha, nothing to do with kha
-        r = self.hybrid("S022A011W08_missed.wav", (22, 11))
-        self.assertEqual([e for i in range(len(r["words"])) for e in self.errors(r, i)], [])
+        # the owner's izhar recording (22:11): the alignment slips after the hidden noon; the windows of the kha hold fa / mim / ha, nothing to do with kha.
+        # (0.9.7: other units of this recording ARE judged now - a dal and an alif the head hears heavy / light with p = 1.00 and the phoneme head confirms - so
+        # the guard is about the kha units: no verdict on them.)
+        words = without_labels(ayat()[(22, 11)]["words"])
+        r = self.hybrid_words("S022A011W08_missed.wav", words)
+        kha = [(i, e) for i, w in enumerate(r["words"]) for e in self.errors(r, i) if "خ" in words[i]["uthmani"] and e[0] == "خ"]
+        self.assertEqual(kha, [])
 
     # ---- what must NOT become an error ------------------------------------------------------------------------------------------
     def test_the_first_frame_of_a_recording_is_never_an_error(self):

@@ -223,3 +223,18 @@ Thresholds (EVENT_TAU, vowel/consonant tau) come from tools/gold (5 certified-co
   passage fits AND no line has a lone word) + short lines centred (maxStretch 1.9) instead of stretched. Ported in test/test_focus_typesetting.py.
 - core/theme/rafiq_loader.dart: the loading mark (two octagrams turning, breathing heart, orbiting beads) with rotating hadith / ayah / encouragement lines. Ayat are
   copied from assets/quran_text.json (test_loader_and_motion.py checks). `staggerIn` (app_motion.dart) makes lists arrive one after another. Home greets by time of day.
+
+## 2026-12-11 — 0.9.7 tafkheem / tarqeeq decided by order (six objection records of 2026-12-10)
+- Root causes (measured, see REPORT_0_9_7_AR.md): (1) `_rollOver` finalises a quick-window "correct" word without any full-context tafkheem decision (3 of the 6 records had
+  decided_by_full_context_pass=false, all last words of their ayah); (2) the shipped qps_reference.bin had NO `tk` labels (ra / lam / alif need them) - now merged in the repo
+  (72702 / 77433 words, 6236 ayat, 0 label errors; the rest judged by the letter rule); (3) window maxima let the NEXT unit's spike cancel a unit's evidence;
+  (4) heavy letter read light is heard by the PHONEME head as its partner (ط->ت ...) with NO tafkheem spike, and `resolve_doubts` threw it away; (5) a single 0.60 threshold
+  (ghain at 0.61).
+- scoring.py `_tafkheem_notes` rewritten (mirror: scoring_engine.dart `_tafkheemNotes`, `_tkUnits`, `_tkAssign`): head spikes (greedy peaks >= TK_SPIKE_MIN) are ASSIGNED to the
+  expected units in order (edit-distance DP, TK_PAD / TK_MAX_GAP / TK_C_MISS / TK_C_EXTRA); a unit is judged by the spike it owns. ERROR = wrong class >= TK_STRONG (0.80), or
+  >= TK_CORR (0.50) with the partner letter heard (TK_PARTNER), or no spike + the light partner heard INSTEAD of the heavy letter. DOUBT (token tier) = >= TK_HOLD (0.35):
+  a quick pass keeps such a word from being finalised (it waits for the verify worker); a decisive (full-context) pass resolves it to ok.
+- Limits: the older «صِرَٰطَ» take (note: رققت الصاد) is heard HEAVY by both heads - no verdict (test_the_old_sirat_take_is_a_documented_limit). Ghain: the head says light in 4 of 5
+  takes of 1:7. A missing head spike is NOT evidence (19 of 96 heavy units have none). F2 of the vowel was tried as extra evidence: no separation on this data (not used).
+- Dart NOT compiled here: flutter analyze / flutter test in CI. Tests: test/test_tafkheem_order.py (+ r1210_* fixtures), test_tafkheem_notes.py (label-free guards strip `tk`),
+  test_tafkheem_dart_mirror.py (constants + text guards).

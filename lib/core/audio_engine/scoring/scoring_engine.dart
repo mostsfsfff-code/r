@@ -369,41 +369,200 @@ List<ExpectedWord> continueForm(List<ExpectedWord> words) {
   return words;
 }
 
-// ---- tafkheem / tarqeeq notes (mirror of `_tafkheem_notes` in scoring.py) -------------------------------------------------------
-const double _tkNoteConf = 0.4; // the head is at least this sure of the WRONG class somewhere in the unit's window ...
-const double _tkNoteGap = 0.2; // ... and the expected class is weaker by at least this much
-// The seven istila letters are heavy in every context: a unit of one of them (and the alif right after it) is expected heavy, with or without the labels; every
-// other plain consonant except ra and lam (context dependent: labels only) is expected light. Mirror of TK_HEAVY_LETTERS / TK_PLAIN_LETTERS / TK_PAIR in scoring.py.
+// ---- tafkheem / tarqeeq (mirror of the 0.9.7 block in scoring.py) ---------------------------------------------------------------
+// The seven istila letters are heavy in every context: a unit of one of them (and the alif right after it) is expected heavy, with or without the
+// labels; every other plain consonant except ra and lam (context dependent: labels only) is expected light.
 const Set<String> _tkHeavyLetters = <String>{'ص', 'ض', 'ط', 'ظ', 'خ', 'غ', 'ق'};
 const Set<String> _tkContextLetters = <String>{'ر', 'ل'};
 const Set<String> _tkPlainLetters = <String>{'ء', 'ب', 'ت', 'ث', 'ج', 'ح', 'خ', 'د', 'ذ', 'ر', 'ز', 'س', 'ش', 'ص', 'ض', 'ط', 'ظ', 'ع', 'غ', 'ف', 'ق', 'ك', 'ل', 'م', 'ن', 'ه', 'و', 'ي', 'ا'};
-// A unit is judged only if the phoneme head heard, inside the unit's window, the unit's own letter or a letter it is CONFUSED with (mirror of TK_FAMILY in
-// scoring.py): a window with no sound, or with an unrelated letter, is a slipped alignment and says nothing about this unit.
+// A unit is judged only if the phoneme head heard, inside the unit's window, the unit's own letter or a letter it is CONFUSED with.
 const Map<String, String> _tkFamily = <String, String>{
   'ص': 'سزش', 'س': 'صشز', 'ض': 'دظذ', 'د': 'ضتذ', 'ط': 'تد', 'ت': 'طدث', 'ظ': 'ذزض', 'ذ': 'ظزد',
   'خ': 'حك', 'ح': 'خه', 'غ': 'عق', 'ع': 'غء', 'ق': 'كءغ', 'ك': 'قخ', 'ر': 'ل', 'ل': 'ر',
 };
-// A LIGHT expectation is judged only for the letters whose heavy reading is a real mistake (mirror of TK_LIGHT_CHECKED).
 const Set<String> _tkLightChecked = <String>{'س', 'د', 'ت', 'ذ', 'ك', 'ح', 'ر', 'ل', 'ا'};
-// A CLEAR case is a verdict, not a hint (mirror of TK_ERR_* in scoring.py): the head is >= _tkErrConf sure of the wrong class AND the expected class is all
-// but absent (<= _tkErrOther) in the unit's window -> tier error, event kind 'tafkheem'. No unit starting within _tkSkipFrames (0.24 s) of the start can be
-// an error: the first frame of a recording is confidently wrong (p = 1.00 at t = 0).
-const double _tkErrConf = 0.60; // 0.7.8 (was 0.95 / 0.10): a full-context pass finds 10/10 deliberate errors at 0.60 / 0.30 with no false error on the clean readings
-const double _tkErrOther = 0.30;
-const int _tkSkipFrames = 12;
-// The head holds its 'light' class with p = 1.00 over the silence before and after the reading, so only the frames of the SPEAKING span count: from the first
-// to the last frame where the phoneme head is not blank, plus _tkActivePad (mirror of TK_ACTIVE_PAD in scoring.py).
+// The emphatic pairs: a heavy letter read light is heard by the phoneme head as its light partner (ط->ت ...), and the other way round.
+const Map<String, String> _tkPartner = <String, String>{
+  'ص': 'س', 'ض': 'د', 'ط': 'ت', 'ظ': 'ذ', 'ق': 'ك', 'س': 'ص', 'د': 'ض', 'ت': 'ط', 'ذ': 'ظ', 'ك': 'ق',
+};
+const double _tkStrong = 0.80; // the spike a unit owns is this sure of the WRONG class: error
+const double _tkCorr = 0.50; // ... or this sure AND the phoneme head heard the partner letter: error
+const double _tkHold = 0.35; // weaker: a doubt (held for the full-context pass, which resolves it)
+const int _tkPad = 4;
+const int _tkMaxGap = 14; // frames (50 fps) a spike may lie from a unit's padded span
+const double _tkCMiss = 0.5;
+const double _tkCExtra = 0.5;
+const int _tkSkipFrames = 12; // no unit starting within 0.24 s of the start can be an error (the first frame of a recording is confidently wrong)
 const int _tkActivePad = 2;
+const double _tkSpikeMin = 0.30;
 const int kTafkheemClasses = 4; // blank, mofakham, moraqaq, low mofakham
 
-/// [tk] = log-probs [tkFrames, 4] of the tafkheem head at 50 fps (lead dropped: the time axis of lp50). Advisory only.
+class _TkSpike {
+  _TkSpike(this.frame, this.cls, this.prob);
+  final int frame;
+  final int cls;
+  final double prob;
+}
+
+class _TkUnit {
+  _TkUnit(this.p, this.e, this.w, this.sym, this.cls, this.code, this.lo, this.hi);
+  final int p;
+  final int e;
+  final int w;
+  final String sym;
+  final String cls;
+  final String? code;
+  final int lo;
+  final int hi;
+}
+
+int _tkGap(_TkUnit u, int f) {
+  final int lo = u.lo - _tkPad;
+  final int hi = u.hi + _tkPad;
+  if (f >= lo && f <= hi) {
+    return 0;
+  }
+  return f < lo ? lo - f : f - hi;
+}
+
+/// Order-preserving assignment of spikes to units (edit-distance DP). Index of the spike each unit owns, or -1.
+List<int> _tkAssign(List<_TkUnit> units, List<_TkSpike> spikes) {
+  final int n = units.length;
+  final int m = spikes.length;
+  const double inf = 1e18;
+  final List<List<double>> dp = List<List<double>>.generate(n + 1, (_) => List<double>.filled(m + 1, inf));
+  final List<List<int>> bt = List<List<int>>.generate(n + 1, (_) => List<int>.filled(m + 1, 0));
+  dp[0][0] = 0.0;
+  for (int i = 0; i <= n; i++) {
+    for (int j = 0; j <= m; j++) {
+      if (i == 0 && j == 0) {
+        continue;
+      }
+      double best = inf;
+      int b = 0;
+      if (i > 0 && dp[i - 1][j] + _tkCMiss < best) {
+        best = dp[i - 1][j] + _tkCMiss;
+        b = 1;
+      }
+      if (j > 0 && dp[i][j - 1] + _tkCExtra < best) {
+        best = dp[i][j - 1] + _tkCExtra;
+        b = 2;
+      }
+      if (i > 0 && j > 0) {
+        final int g = _tkGap(units[i - 1], spikes[j - 1].frame);
+        if (g <= _tkMaxGap) {
+          final double c = dp[i - 1][j - 1] + 0.9 * g / _tkMaxGap;
+          if (c < best) {
+            best = c;
+            b = 3;
+          }
+        }
+      }
+      dp[i][j] = best;
+      bt[i][j] = b;
+    }
+  }
+  final List<int> own = List<int>.filled(n, -1);
+  int i = n;
+  int j = m;
+  while (i > 0 || j > 0) {
+    final int b = bt[i][j];
+    if (b == 3) {
+      own[i - 1] = j - 1;
+      i--;
+      j--;
+    } else if (b == 1) {
+      i--;
+    } else {
+      j--;
+    }
+  }
+  return own;
+}
+
+/// Every UNIT of the expected phonemes (what the head emits one spike for): a letter with its vowel, a doubled letter run, a madd run.
+List<_TkUnit> _tkUnits(List<int> exp, List<List<int>> spans, List<int> wmap, List<ExpectedWord> words, List<TokenEvidence> toks) {
+  final Map<int, List<int>> byWord = <int, List<int>>{};
+  for (int p = 0; p < wmap.length; p++) {
+    byWord.putIfAbsent(wmap[p], () => <int>[]).add(p);
+  }
+  final List<int> order = byWord.keys.toList()..sort();
+  final List<_TkUnit> units = <_TkUnit>[];
+  for (final int i in order) {
+    final List<int> idx = byWord[i]!;
+    if (i >= words.length) {
+      continue;
+    }
+    final List<int> runes = words[i].wasl.runes.toList();
+    final List<int> pos = <int>[
+      for (int q = 0; q < runes.length; q++)
+        if (runes[q] != 0x20) q,
+    ];
+    final bool aligned = pos.length == idx.length;
+    final bool labelled = aligned && words[i].tafkheemUsable;
+    final Map<int, String> codes = labelled ? words[i].tafkheem!.codes : const <int, String>{};
+    String? prevConsonant;
+    int j = 0;
+    while (j < idx.length) {
+      final int p = idx[j];
+      final String cls = toks[p].cls;
+      final String sym = kQpsVocab[exp[p]];
+      if (cls == 'vowel') {
+        j++;
+        continue;
+      }
+      int k = j;
+      int e;
+      if (cls == 'madd') {
+        while (k + 1 < idx.length && toks[idx[k + 1]].cls == 'madd') {
+          k++;
+        }
+        e = idx[k];
+      } else {
+        while (k + 1 < idx.length && (toks[idx[k + 1]].cls == 'consonant' || toks[idx[k + 1]].cls == 'ghunna') && exp[idx[k + 1]] == exp[p]) {
+          k++; // a doubled letter (shadda) is ONE unit
+        }
+        if (k + 1 < idx.length && toks[idx[k + 1]].cls == 'vowel') {
+          k++;
+        }
+        e = idx[k];
+      }
+      String? code;
+      if (aligned) {
+        if (labelled) {
+          code = codes[pos[j]] ?? 'R';
+          if (cls == 'madd' && sym != 'ا') {
+            code = null;
+          }
+        } else if (cls == 'madd') {
+          code = (sym == 'ا' && prevConsonant != null && _tkHeavyLetters.contains(prevConsonant)) ? 'M' : null;
+        } else if (_tkHeavyLetters.contains(sym)) {
+          code = 'M';
+        } else if (_tkContextLetters.contains(sym)) {
+          code = null; // heavy or light by the context: needs the labels
+        } else {
+          code = 'R';
+        }
+      }
+      if (cls != 'madd') {
+        prevConsonant = sym;
+      }
+      units.add(_TkUnit(p, e, i, sym, cls, code, 2 * spans[p][0], 2 * spans[e][1]));
+      j = k + 1;
+    }
+  }
+  return units;
+}
+
+/// [tk] = log-probs [tkFrames, 4] of the tafkheem head at 50 fps (lead dropped: the time axis of lp50).
 void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<ExpectedWord> words, Float64List tk, int tkFrames, List<TokenEvidence> toks,
     Float64List? lp50, int frames50) {
   const int k = kTafkheemClasses;
-  int activeLo = 0;
-  int activeHi = tkFrames - 1;
   final Float64List? lp = (lp50 != null && frames50 >= tkFrames) ? lp50 : null; // a local that Dart can promote to non-null
+  List<int>? am50; // the phoneme head's argmax per frame
+  final List<bool> active = List<bool>.filled(tkFrames, true);
   if (lp != null) {
+    am50 = List<int>.filled(tkFrames, 0);
     int first = -1;
     int last = -1;
     for (int f = 0; f < tkFrames; f++) {
@@ -413,6 +572,7 @@ void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<E
           best = c;
         }
       }
+      am50[f] = best;
       if (best != 0) {
         first = first < 0 ? f : first;
         last = f;
@@ -421,132 +581,135 @@ void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<E
     if (first < 0) {
       return; // nothing was said: no evidence
     }
-    activeLo = math.max(0, first - _tkActivePad);
-    activeHi = math.min(tkFrames - 1, last + _tkActivePad);
+    final int lo = math.max(0, first - _tkActivePad);
+    final int hi = math.min(tkFrames - 1, last + _tkActivePad);
+    for (int f = 0; f < tkFrames; f++) {
+      active[f] = f >= lo && f <= hi;
+    }
   }
-  final Map<int, List<int>> byWord = <int, List<int>>{};
-  for (int p = 0; p < wmap.length; p++) {
-    byWord.putIfAbsent(wmap[p], () => <int>[]).add(p);
-  }
-  for (final MapEntry<int, List<int>> entry in byWord.entries) {
-    final int i = entry.key;
-    final List<int> idx = entry.value;
-    if (i >= words.length) {
+  // probabilities; outside the speaking span the head only echoes the silence: blank, no evidence
+  final Float64List pr = Float64List(tkFrames * k);
+  final List<int> am = List<int>.filled(tkFrames, 0);
+  for (int f = 0; f < tkFrames; f++) {
+    if (!active[f]) {
+      pr[f * k] = 1.0;
       continue;
     }
-    final List<int> runes = words[i].wasl.runes.toList();
-    final List<int> pos = <int>[
-      for (int q = 0; q < runes.length; q++)
-        if (runes[q] != 0x20) q,
-    ];
-    if (pos.length != idx.length) {
+    int best = 0;
+    for (int c = 0; c < k; c++) {
+      pr[f * k + c] = math.exp(tk[f * k + c]);
+      if (pr[f * k + c] > pr[f * k + best]) {
+        best = c;
+      }
+    }
+    am[f] = best;
+  }
+  final List<_TkSpike> spikes = <_TkSpike>[];
+  int f0 = 0;
+  while (f0 < tkFrames) {
+    final int c = am[f0];
+    if (c == 0) {
+      f0++;
       continue;
     }
-    final bool labelled = words[i].tafkheemUsable;
-    final Map<int, String> codes = labelled ? words[i].tafkheem!.codes : const <int, String>{};
-    String? prevConsonant; // the last consonant before the token, in this word
-    for (int j = 0; j < idx.length; j++) {
-      final int p = idx[j];
-      final String cls = toks[p].cls;
-      final String sym = kQpsVocab[exp[p]];
-      if (cls == 'vowel') {
-        continue;
+    int g = f0;
+    int best = f0;
+    while (g < tkFrames && am[g] == c) {
+      if (pr[g * k + c] > pr[best * k + c]) {
+        best = g;
       }
-      if (cls == 'madd' && j > 0 && toks[idx[j - 1]].cls == 'madd') {
-        continue; // a madd run is judged once, at its first token
-      }
-      String? code;
-      if (labelled) {
-        code = codes[pos[j]] ?? 'R';
-        if (cls == 'madd' && sym != 'ا') {
-          code = null; // ya / waw madd: not judged
-        }
-      } else if (cls == 'madd') {
-        code = (sym == 'ا' && prevConsonant != null && _tkHeavyLetters.contains(prevConsonant)) ? 'M' : null;
-      } else if (_tkHeavyLetters.contains(sym)) {
-        code = 'M';
-      } else if (_tkContextLetters.contains(sym)) {
-        code = null; // heavy or light by the context: needs the labels
-      } else {
-        code = 'R';
-      }
-      if (cls != 'madd') {
-        prevConsonant = sym;
-      }
-      if (code == null || !_tkPlainLetters.contains(sym)) {
-        continue;
-      }
-      final bool heavyExpected = code == 'M' || code == 'L';
-      if (!heavyExpected && !_tkLightChecked.contains(sym)) {
-        continue;
-      }
-      int e = p;
-      if (cls == 'madd') {
-        int q = j;
-        while (q + 1 < idx.length && toks[idx[q + 1]].cls == 'madd') {
-          q++;
-        }
-        e = idx[q];
-      } else if (j + 1 < idx.length && toks[idx[j + 1]].cls == 'vowel') {
-        e = idx[j + 1];
-      }
-      final int lo = math.max(0, 2 * spans[p][0] - 4);
-      final int hi = math.min(tkFrames, 2 * spans[e][1] + 4);
-      if (hi <= lo) {
-        continue;
-      }
-      if (lp != null) {
-        // the phoneme head must have heard, inside this window, this letter or one it is confused with (else the alignment has slipped)
-        final String family = _tkFamily[sym] ?? '';
-        bool explained = false;
-        for (int f = lo; f < hi && !explained; f++) {
-          int best = 0;
-          for (int c = 1; c < kQpsClasses; c++) {
-            if (lp[f * kQpsClasses + c] > lp[f * kQpsClasses + best]) {
-              best = c;
-            }
-          }
-          if (best == 0) {
-            continue;
-          }
-          final String heardSym = kQpsVocab[best];
-          if (_tkPlainLetters.contains(heardSym) && (heardSym == sym || family.contains(heardSym))) {
-            explained = true;
-          }
-        }
-        if (!explained) {
-          continue;
-        }
-      }
-      double mof = 0, light = 0, low = 0;
+      g++;
+    }
+    final double pb = pr[best * k + c];
+    if (pb >= _tkSpikeMin) {
+      spikes.add(_TkSpike(best, c, pb));
+    }
+    f0 = g;
+  }
+  final List<_TkUnit> units = _tkUnits(exp, spans, wmap, words, toks);
+  final List<int> own = _tkAssign(units, spikes);
+  for (int ui = 0; ui < units.length; ui++) {
+    final _TkUnit u = units[ui];
+    final String? code = u.code;
+    final String sym = u.sym;
+    if (code == null || !_tkPlainLetters.contains(sym)) {
+      continue;
+    }
+    final bool heavyExpected = code == 'M' || code == 'L';
+    if (!heavyExpected && !_tkLightChecked.contains(sym)) {
+      continue;
+    }
+    final int lo = math.max(0, u.lo - 4);
+    final int hi = math.min(tkFrames, u.hi + 4);
+    if (hi <= lo) {
+      continue;
+    }
+    final Set<String> heard = <String>{};
+    if (am50 != null) {
+      final String family = _tkFamily[sym] ?? '';
       for (int f = lo; f < hi; f++) {
-        if (f < activeLo || f > activeHi) {
-          continue; // outside the speaking span the head only echoes the silence
-        }
-        mof = math.max(mof, math.exp(tk[f * k + 1]));
-        light = math.max(light, math.exp(tk[f * k + 2]));
-        low = math.max(low, math.exp(tk[f * k + 3]));
-      }
-      final double heavy = math.max(mof, low);
-      final double wrong = heavyExpected ? light : heavy;
-      final double right = heavyExpected ? heavy : light;
-      final String heard = heavyExpected ? 'R' : (mof >= low ? 'M' : 'L');
-      if (wrong >= _tkNoteConf && right <= wrong - _tkNoteGap) {
-        toks[p]
-          ..tkExp = code
-          ..tkHeard = heard
-          ..tkConf = wrong
-          ..tkOther = right;
-        // a token that already carries a finding of its own (an error) keeps that message; a mere doubt (the confusable pairs ص/س, ض/د ...) is exactly
-        // what the head settles, so it is replaced by the clear verdict
-        if (wrong >= _tkErrConf && right <= _tkErrOther && lo >= _tkSkipFrames && (toks[p].tier == Tier.ok || toks[p].tier == Tier.doubt)) {
-          toks[p]
-            ..eventKind = 'tafkheem'
-            ..eventMargin = wrong
-            ..eventAlt = '$code$heard';
-          _raise(toks[p], Tier.error);
+        final int c = am50[f];
+        if (c != 0 && _tkPlainLetters.contains(kQpsVocab[c])) {
+          heard.add(kQpsVocab[c]);
         }
       }
+      bool explained = heard.contains(sym);
+      for (final String h in heard) {
+        if (family.contains(h)) {
+          explained = true;
+        }
+      }
+      if (!explained) {
+        continue; // nothing in this window is this letter or its confusion: the alignment slipped
+      }
+    }
+    final String? partner = _tkPartner[sym];
+    final bool corroborated = partner != null && heard.contains(partner) && (heavyExpected ? !heard.contains(sym) : true);
+    double wrong = 0;
+    double right = 0;
+    String? heardCode;
+    final int sk = own[ui];
+    if (sk >= 0) {
+      final int f = spikes[sk].frame;
+      final double mof = pr[f * k + 1];
+      final double light = pr[f * k + 2];
+      final double low = pr[f * k + 3];
+      if (heavyExpected) {
+        wrong = light;
+        right = mof + low;
+        heardCode = 'R';
+      } else {
+        wrong = mof + low;
+        right = light;
+        heardCode = mof >= low ? 'M' : 'L';
+      }
+    }
+    final bool strong = wrong >= _tkStrong;
+    final bool corr = wrong >= _tkCorr && corroborated;
+    // no spike of its own, but the phoneme head heard the light partner of a heavy letter and not the letter itself (ط->ت): tarqeeq, as the ear hears it
+    final bool silent = sk < 0 && heavyExpected && corroborated;
+    final TokenEvidence t = toks[u.p];
+    if (strong || corr || silent) {
+      final String shown = silent ? 'R' : (heardCode ?? 'R');
+      t
+        ..tkExp = code
+        ..tkHeard = shown
+        ..tkConf = wrong
+        ..tkOther = right;
+      if (u.lo >= _tkSkipFrames && (t.tier == Tier.ok || t.tier == Tier.doubt)) {
+        t
+          ..eventKind = 'tafkheem'
+          ..eventMargin = wrong
+          ..eventAlt = '$code$shown';
+        _raise(t, Tier.error);
+      }
+    } else if (wrong >= _tkHold || (sk < 0 && heavyExpected && partner != null && heard.contains(partner))) {
+      t
+        ..tkExp = code
+        ..tkHeard = heardCode ?? 'R'
+        ..tkConf = wrong
+        ..tkOther = right;
+      _raise(t, Tier.doubt); // held for the full-context pass; a full-context (decisive) pass resolves it to ok
     }
   }
 }
