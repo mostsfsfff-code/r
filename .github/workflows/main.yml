@@ -14,10 +14,10 @@ on:
         type: boolean
         default: false
       kind:
-        description: 'ماذا يُبنى: light = تحديث صغير فوق النسخة المثبّتة (الافتراضي) · full = أول تثبيت (يحمل النموذج) · both = الاثنان'
+        description: 'ماذا يُبنى: both = الاثنان (الافتراضي) · full = أول تثبيت (يحمل النموذج) · light = تحديث صغير فوق النسخة المثبّتة'
         type: choice
-        options: [light, full, both]
-        default: light
+        options: [both, full, light]
+        default: both
       all_abis:
         description: 'ابنِ أيضًا نسخة 32 بت للهواتف القديمة (أبطأ)'
         type: boolean
@@ -226,11 +226,11 @@ jobs:
             echo "abis=arm64-v8a" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Decide what to build (LIGHT by default; FULL only for the first install)
+      - name: Decide what to build (BOTH by default - FULL for the first install, LIGHT for every update)
         id: kind
         run: |
           k="${{ inputs.kind }}"
-          [ -n "$k" ] || k=light
+          [ -n "$k" ] || k=both
           if [ "$k" = full ] || [ "$k" = both ]; then echo "full=true" >> "$GITHUB_OUTPUT"; else echo "full=false" >> "$GITHUB_OUTPUT"; fi
           if [ "$k" = light ] || [ "$k" = both ]; then echo "light=true" >> "$GITHUB_OUTPUT"; else echo "light=false" >> "$GITHUB_OUTPUT"; fi
           echo "kind=$k"
@@ -296,16 +296,37 @@ jobs:
           done
           exit $fail
 
+      - name: Installability check (same app id, same signing certificate, LIGHT never older than FULL) - fails the build instead of shipping APKs that will not install over each other
+        run: |
+          bt=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -1)
+          shopt -s nullglob
+          : > /tmp/ids.txt; : > /tmp/certs.txt
+          fullvc=""; lightvc=""
+          for f in dist/full/*.apk dist/light/*.apk; do
+            line=$("$bt/aapt2" dump badging "$f" | grep -m1 "^package:")
+            id=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$line")
+            vc=$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" <<< "$line")
+            cert=$("$bt/apksigner" verify --print-certs "$f" | grep -m1 "certificate SHA-256 digest" | awk '{print $NF}')
+            echo "$f  id=$id  versionCode=$vc  cert=$cert"
+            echo "$id" >> /tmp/ids.txt; echo "$cert" >> /tmp/certs.txt
+            case "$f" in dist/full/*) fullvc=$vc ;; dist/light/*) lightvc=$vc ;; esac
+          done
+          [ "$(sort -u /tmp/ids.txt | wc -l)" -le 1 ] || { echo "::error::FULL and LIGHT have different application ids"; exit 1; }
+          [ "$(sort -u /tmp/certs.txt | wc -l)" -le 1 ] || { echo "::error::FULL and LIGHT are signed with different certificates (they would not install over each other)"; exit 1; }
+          if [ -n "$fullvc" ] && [ -n "$lightvc" ]; then [ "$lightvc" -ge "$fullvc" ] || { echo "::error::LIGHT versionCode is lower than FULL"; exit 1; }; fi
+          echo "OK: one application id, one signing certificate, versionCode full=$fullvc light=$lightvc"
+
       - name: Publish the APKs as a GitHub Release (direct download from the phone, no zip)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="build-${{ github.run_number }}"
           cat > release_notes.md <<'NOTES'
-          **أول تثبيت فقط:** نزّل `rafiq-full-arm64-v8a.apk` (يحمل النموذج، ~100 ميغابايت) من بناء فيه ملف full.
-          **كل تحديث بعدها:** نزّل `rafiq-light-arm64-v8a.apk` فقط وثبّته فوق القديم (صغير، والنموذج يبقى مكانه). كل البناءات موقّعة بالمفتاح الثابت نفسه فتُثبَّت فوق بعضها.
+          **أول تثبيت (مرة واحدة):** نزّل `rafiq-full-arm64-v8a.apk` وثبّته (يحمل النموذج، حجمه كبير).
+          **كل تحديث بعدها:** نزّل `rafiq-light-arm64-v8a.apk` فقط وثبّته فوق القديم (صغير، والنموذج يبقى مكانه).
+          كل البناءات موقّعة بالمفتاح نفسه، وفحص البناء يتأكد أن الاثنين بنفس معرّف التطبيق والتوقيع.
           هاتف قديم (32 بت)؟ شغّل البناء يدويًا مع خيار all_abis.
-          إن رفض التثبيت: احذف التطبيق القديم أولاً (مرة واحدة فقط، ثم لن يتكرر).
+          إن رفض التثبيت: احذف التطبيق القديم أولاً (مرة واحدة فقط).
           NOTES
           shopt -s nullglob
           gh release create "$tag" dist/full/*.apk dist/light/*.apk \
