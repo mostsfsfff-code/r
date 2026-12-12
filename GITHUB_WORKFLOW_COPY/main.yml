@@ -13,10 +13,11 @@ on:
         description: 'تشغيل الاختبارات الكاملة (بطيء) — اتركه مغلقًا للبناء السريع'
         type: boolean
         default: false
-      build_light:
-        description: 'ابنِ أيضًا نسخة LIGHT (أبطأ)'
-        type: boolean
-        default: false
+      kind:
+        description: 'ماذا يُبنى: light = تحديث صغير فوق النسخة المثبّتة (الافتراضي) · full = أول تثبيت (يحمل النموذج) · both = الاثنان'
+        type: choice
+        options: [light, full, both]
+        default: light
       all_abis:
         description: 'ابنِ أيضًا نسخة 32 بت للهواتف القديمة (أبطأ)'
         type: boolean
@@ -39,6 +40,14 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v6
+
+      - name: Free disk space (the runner has ~14 GB free; Flutter + Gradle + the model need more, and the cache save failed with "No space left on device")
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/graalvm /usr/local/share/powershell /usr/share/swift "$AGENT_TOOLSDIRECTORY/CodeQL" || true
+          sudo docker image prune --all --force > /dev/null 2>&1 || true
+          sudo apt-get clean || true
+          df -h /
 
       - name: Set up Python 3.12 (onnxruntime 1.23.2 has no wheel for the newest Python on the runner)
         uses: actions/setup-python@v5
@@ -217,13 +226,24 @@ jobs:
             echo "abis=arm64-v8a" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Decide what to build (LIGHT by default; FULL only for the first install)
+        id: kind
+        run: |
+          k="${{ inputs.kind }}"
+          [ -n "$k" ] || k=light
+          if [ "$k" = full ] || [ "$k" = both ]; then echo "full=true" >> "$GITHUB_OUTPUT"; else echo "full=false" >> "$GITHUB_OUTPUT"; fi
+          if [ "$k" = light ] || [ "$k" = both ]; then echo "light=true" >> "$GITHUB_OUTPUT"; else echo "light=false" >> "$GITHUB_OUTPUT"; fi
+          echo "kind=$k"
+
       - name: Build FULL release APKs (model bundled; install this one ONCE)
+        if: ${{ steps.kind.outputs.full == 'true' }}
         run: >-
           flutter build apk --release --split-per-abi
           --target-platform ${{ steps.abi.outputs.platforms }}
           --build-number=$((1000 + GITHUB_RUN_NUMBER))
 
       - name: Collect FULL APKs
+        if: ${{ steps.kind.outputs.full == 'true' }}
         run: |
           mkdir -p dist/full dist/light
           for abi in ${{ steps.abi.outputs.abis }}; do
@@ -232,8 +252,9 @@ jobs:
           ls -la dist/full
 
       - name: Build LIGHT release APKs (no model chunks; updates keep the model already installed)
-        if: ${{ inputs.build_light == true }}
+        if: ${{ steps.kind.outputs.light == 'true' }}
         run: |
+          mkdir -p dist/full dist/light
           rm -f assets/models/muaalem_q8.part*
           test -f assets/models/model_pack.json
           rm -rf build/flutter_assets
@@ -281,10 +302,10 @@ jobs:
         run: |
           tag="build-${{ github.run_number }}"
           cat > release_notes.md <<'NOTES'
-          **أول مرة:** نزّل `rafiq-full-arm64-v8a.apk` وثبّته (يحمل النموذج، ~100 ميغابايت).
-          **كل تجربة بعدها:** ثبّت `rafiq-full-arm64-v8a.apk` الجديد فوق القديم (أو شغّل البناء يدويًا مع خيار LIGHT لملف أصغر).
+          **أول تثبيت فقط:** نزّل `rafiq-full-arm64-v8a.apk` (يحمل النموذج، ~100 ميغابايت) من بناء فيه ملف full.
+          **كل تحديث بعدها:** نزّل `rafiq-light-arm64-v8a.apk` فقط وثبّته فوق القديم (صغير، والنموذج يبقى مكانه). كل البناءات موقّعة بالمفتاح الثابت نفسه فتُثبَّت فوق بعضها.
           هاتف قديم (32 بت)؟ شغّل البناء يدويًا مع خيار all_abis.
-          إن رفض التثبيت: احذف التطبيق القديم أولاً (مرة واحدة فقط).
+          إن رفض التثبيت: احذف التطبيق القديم أولاً (مرة واحدة فقط، ثم لن يتكرر).
           NOTES
           shopt -s nullglob
           gh release create "$tag" dist/full/*.apk dist/light/*.apk \
@@ -292,3 +313,9 @@ jobs:
             --title "رَفِيق — بناء ${{ github.run_number }}" \
             --notes-file release_notes.md \
             --latest
+
+      - name: Free space before the caches are saved (the post-job cache save needs room)
+        if: always()
+        run: |
+          rm -rf build .dart_tool android/.gradle assets/models dist || true
+          df -h /
