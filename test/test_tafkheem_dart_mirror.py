@@ -29,18 +29,18 @@ def dart_crc32(data: bytes) -> int:
 
 class Constants(unittest.TestCase):
     def test_thresholds_match(self):
-        for name, val in (("_tkStrong", S.TK_STRONG), ("_tkCorr", S.TK_CORR), ("_tkHold", S.TK_HOLD), ("_tkCMiss", S.TK_C_MISS), ("_tkCExtra", S.TK_C_EXTRA),
+        for name, val in (("_tkStrong", S.TK_STRONG), ("_tkStrongLight", S.TK_STRONG_LIGHT), ("_tkStrongExt", S.TK_STRONG_EXT), ("_tailTol", S.TAIL_TOL), ("_tkRightOk", S.TK_RIGHT_OK), ("_tkSureOwn", S.TK_SURE_OWN), ("_tkCClass", S.TK_C_CLASS), ("_tkCorr", S.TK_CORR), ("_tkHold", S.TK_HOLD), ("_tkCMiss", S.TK_C_MISS), ("_tkCExtra", S.TK_C_EXTRA),
                           ("_tkSpikeMin", S.TK_SPIKE_MIN)):
             m = re.search(r"const double %s = ([0-9.]+);" % name, SC)
             self.assertIsNotNone(m, name)
             self.assertEqual(float(m.group(1)), val, name)
-        for name, val in (("_tkPad", S.TK_PAD), ("_tkMaxGap", S.TK_MAX_GAP), ("_tkSkipFrames", S.TK_SKIP_FRAMES), ("_tkActivePad", S.TK_ACTIVE_PAD)):
+        for name, val in (("_tkPad", S.TK_PAD), ("_tailMinTrim", S.TAIL_MIN_TRIM), ("_tkMaxGap", S.TK_MAX_GAP), ("_tkErrGap", S.TK_ERR_GAP), ("_tkSkipFrames", S.TK_SKIP_FRAMES), ("_tkActivePad", S.TK_ACTIVE_PAD)):
             m = re.search(r"const int %s = ([0-9]+);" % name, SC)
             self.assertIsNotNone(m, name)
             self.assertEqual(int(m.group(1)), val, name)
         self.assertIn("const int kTafkheemClasses = 4;", SC)
         for dart, py in (("_tkHeavyLetters", S.TK_HEAVY_LETTERS), ("_tkContextLetters", S.TK_CONTEXT_LETTERS), ("_tkPlainLetters", S.TK_PLAIN_LETTERS),
-                         ("_tkLightChecked", S.TK_LIGHT_CHECKED)):
+                         ("_tkLightChecked", S.TK_LIGHT_CHECKED), ("_tkLightCore", S.TK_LIGHT_CORE)):
             m = re.search(r"const Set<String> %s = <String>\{([^}]*)\};" % dart, SC)
             self.assertIsNotNone(m, dart)
             self.assertEqual(set(re.findall(r"'(.)'", m.group(1))), set(py), dart)
@@ -64,17 +64,24 @@ class Rule(unittest.TestCase):
                        "code = (sym == 'ا' && prevConsonant != null && _tkHeavyLetters.contains(prevConsonant)) ? 'M' : null;",
                        "if (!explained) {",
                        "final bool corroborated = partner != null && heard.contains(partner) && (heavyExpected ? !heard.contains(sym) : true);",
-                       "final bool strong = wrong >= _tkStrong;", "final bool corr = wrong >= _tkCorr && corroborated;",
-                       "final bool silent = sk < 0 && heavyExpected && corroborated;",
-                       "} else if (wrong >= _tkHold || (sk < 0 && heavyExpected && partner != null && heard.contains(partner))) {",
-                       "wrong = light;", "wrong = mof + low;", "heardCode = mof >= low ? 'M' : 'L';",
+                       "final bool strong = inside && wrong >= bar && !sureRight;", "final bool corr = inside && wrong >= _tkCorr && corroborated && !sureRight;",
+                       "final bool silent = cands.isEmpty && heavyExpected && corroborated;",
+                       "(cands.isEmpty && heavyExpected && partner != null && heard.contains(partner)) || (cands.isNotEmpty && wrong >= bar && (sureRight || !inside))",
+                       "final double bar = heavyExpected ? _tkStrong : (_tkLightCore.contains(sym) ? _tkStrongLight : _tkStrongExt);",
+                       "final bool sureRight = right >= ((heavyExpected || _tkLightCore.contains(sym)) ? _tkRightOk : 0.5);", "final double w = heavyExpected ? light : mof + low;",
+                       "if (!taken.contains(j) && _tkGap(u, spikes[j].frame) <= _tkErrGap) j,",
+                       "final bool miss = uc != null && (spikes[j - 1].cls == 2) == (uc == 'M' || uc == 'L');",
+                       "heardCode = heavyExpected ? 'R' : (mof >= low ? 'M' : 'L');",
                        "(toks[idx[k + 1]].cls == 'consonant' || toks[idx[k + 1]].cls == 'ghunna') && exp[idx[k + 1]] == exp[p]",
-                       "final double c = dp[i - 1][j - 1] + 0.9 * g / _tkMaxGap;"):
+                       "final double c = dp[i - 1][j - 1] + 0.9 * g / _tkMaxGap + (miss ? _tkCClass : 0.0);"):
             self.assertIn(needle, SC)
         py = open(os.path.join(ROOT, "tools/scoring_ref/scoring.py"), encoding="utf-8").read()
-        for needle in ("strong = wrong >= TK_STRONG", "corr = wrong >= TK_CORR and corroborated", "silent = k is None and heavy_expected and corroborated",
-                       "elif wrong >= TK_HOLD or (k is None and heavy_expected and partner is not None and partner in heard):",
-                       "c = dp[i - 1][j - 1] + 0.9 * g / TK_MAX_GAP", "lo, hi = max(0, u[\"lo\"] - 4), min(F, u[\"hi\"] + 4)"):
+        for needle in ("bar = TK_STRONG if heavy_expected else (TK_STRONG_LIGHT if sym in TK_LIGHT_CORE else TK_STRONG_EXT)",
+                       "sure_right = right >= (TK_RIGHT_OK if heavy_expected or sym in TK_LIGHT_CORE else 0.5)",
+                       "strong = inside and wrong >= bar and not sure_right", "corr = inside and wrong >= TK_CORR and corroborated and not sure_right",
+                       "silent = not cands and heavy_expected and corroborated",
+                       "elif wrong >= TK_HOLD or (not cands and heavy_expected and partner is not None and partner in heard) or (cands and wrong >= bar and (sure_right or not inside)):",
+                       "c = dp[i - 1][j - 1] + 0.9 * g / TK_MAX_GAP + (TK_C_CLASS if miss else 0.0)", "lo, hi = max(0, u[\"lo\"] - 4), min(F, u[\"hi\"] + 4)"):
             self.assertIn(needle, py)
 
     def test_it_runs_after_repeated_words_and_before_the_decisive_pass_in_both(self):

@@ -238,3 +238,17 @@ Thresholds (EVENT_TAU, vowel/consonant tau) come from tools/gold (5 certified-co
   takes of 1:7. A missing head spike is NOT evidence (19 of 96 heavy units have none). F2 of the vowel was tried as extra evidence: no separation on this data (not used).
 - Dart NOT compiled here: flutter analyze / flutter test in CI. Tests: test/test_tafkheem_order.py (+ r1210_* fixtures), test_tafkheem_notes.py (label-free guards strip `tk`),
   test_tafkheem_dart_mirror.py (constants + text guards).
+
+- 2026-12-11 follow-up (six more objection records, made on build 2026-11-29 = the OLD app): TK_STRONG_LIGHT 0.60 (light letter read heavy) vs TK_STRONG 0.80; only a spike INSIDE the
+  unit's padded span convicts (TK_ERR_GAP 0), farther = doubt; surplus spikes inside a unit are evidence unless a sure (>= TK_RIGHT_OK) spike of the required class stands beside;
+  TK_C_CLASS 0.25 class tie-breaker + TK_MAX_GAP 20 in the DP (the head bunches spikes after a long madd: «الله» M M R); the "explained" gate yields to a sure own spike for a heavy
+  letter (TK_SURE_OWN 0.90: «ختم», kha heard as fa). Limits: «كفروا» thick kaf/fa (head says light), غ in 1:7.
+- 2026-12-12 (0.9.8) two points of the 12-11 report: (1) «الرحيم» false wasl_vowel: the stash handed to the final judge runs ON into the next ayah, the CTC alignment pinned the last letter on a
+  LATER identical letter (meem of «مالك») and its fatha was judged. Root fix = `ayah_tail_cut` (scoring.py) / `_ayahTailCut` + `ctcPrefixNlls` (Dart): the cost of exp over the first t frames
+  falls only where a sound is explained, is flat through the pause and rises with foreign sounds; cut after the plateau that follows the LAST drop (TAIL_DROP 3.0 read on exp alone; the last
+  letter's own vowel may extend it if exp+harakah gains >= TAIL_VOWEL_GAIN and no other consonant is decoded in between). A global minimum was tried first and broke 109:2 (audio starts with the
+  previous ayah); a repeated last word (gold item 18) is judged on the UNCUT audio (`_repeated_words`). 96 runs: 3 verdicts change (1:3 x2, 8:3 waqf), all in the reader's favour.
+  (2) «كفروا» thick kaf/fa: the head says light for both (R 0.64 / R 0.96 + M 0.51): no proof. Every plain light letter is now judged for thickening (TK_LIGHT_CHECKED; letters outside TK_LIGHT_CORE need
+  TK_STRONG_EXT 0.90 and right < 0.5: 114:1 «الناس» ن M 0.78 / R 0.66), so the fa now carries an ADVISORY (M 0.51), not an accusation.
+- 2026-12-12: `tools/tafkheem_calibrate.py` (per-record head evidence + verdict from the feedback zips) and START_HERE_AR.md (first build, for an owner who never built). Measured: lowering TK_STRONG / TK_STRONG_LIGHT / TK_CORR / TK_HOLD
+  (0.60/0.45/0.40 and 0.50/0.40/0.35/0.30) recovers 0 of the 5 missed targets (29/34 stays) and adds a ghain on a word the reader said was right - the misses have no head evidence to convict on.

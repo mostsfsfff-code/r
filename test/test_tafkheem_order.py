@@ -39,8 +39,8 @@ class SixRecords(unittest.TestCase):
             cls.sess = ort.InferenceSession(T.add_head(f.read(), z["weight"], z["bias"]), providers=["CPUExecutionProvider"])
         cls.filt = np.fromfile(os.path.join(ROOT, "assets/frontend/whisper_mel_filters_201x80.f32"), dtype=np.float32).reshape(201, 80)
 
-    def judge(self, name, key):
-        w = wave.open(os.path.join(FX, f"r1210_{name}.wav"))
+    def judge(self, name, key, prefix="r1210"):
+        w = wave.open(os.path.join(FX, f"{prefix}_{name}.wav"))
         x = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
         f = W.finish_window(W.raw_frames(x, 0, W.frame_count(len(x)), self.filt))
         lp, tf = self.sess.run(None, {"mel": f[None]})
@@ -78,6 +78,28 @@ class SixRecords(unittest.TestCase):
         r = self.judge("S001A007W06_false", (1, 7))              # «المغضوب»: the head says light with p = 0.55 only; the reader objected (false)
         self.assertEqual([e for e in self.errors(r, 5)], [])
 
+    # ---- the six records of 2026-12-11 (r1211_*) --------------------------------------------------------------------------------
+    def test_1211_a_thick_sin_at_075_is_found(self):
+        r = self.judge("S001A006W03_missed", (1, 6), "r1211")      # «المستقيم» again: M 0.75 for the sin, R 0.75 for the next unit; a light letter read heavy needs only 0.60
+        self.assertIn(("س", "RM"), self.errors(r, 2))
+
+    def test_1211_a_thick_lam_of_salat_is_found(self):
+        r = self.judge("S002A003W05_missed", (2, 3), "r1211")      # «الصلاة»: the lam is light
+        self.assertIn(("ل", "RM"), self.errors(r, 4))
+
+    def test_1211_a_thin_kha_is_found_although_the_phoneme_head_heard_fa(self):
+        r = self.judge("S002A007W01_missed", (2, 7), "r1211")      # «ختم»: the head's own spike says light with 1.0 inside the kha; the phoneme head heard fa
+        self.assertIn(("خ", "MR"), self.errors(r, 0))
+
+    def test_1211_the_alif_of_allah_is_not_an_error_when_the_lam_is_heavy(self):
+        r = self.judge("S002A007W02_false", (2, 7), "r1211")       # «الله»: M, M, R bunched around the alif; the reader was certain it was right
+        self.assertEqual(self.errors(r, 1), [])
+
+    def test_1211_kafaru_is_a_documented_limit(self):
+        # «كفروا» with a thick kaf and fa: the head says light for both (R 0.64 / 0.96) - nothing to find
+        r = self.judge("S002A006W03_missed", (2, 6), "r1211")
+        self.assertEqual(self.errors(r, 2), [])
+
     def test_the_old_sirat_take_is_a_documented_limit(self):
         # the owner's older «صِرَٰطَ» (note: رققت الصاد): the phoneme head hears ص and ط, the tafkheem head says HEAVY for the sad (M 0.95), ra and alif.
         # Every piece of evidence the model has says the take is heavy, so no verdict is possible without accusing against the model.
@@ -93,13 +115,16 @@ class SixRecords(unittest.TestCase):
 
 class Units(unittest.TestCase):
     def test_assignment_keeps_the_order_and_lets_a_spike_serve_one_unit(self):
-        u = lambda lo, hi: {"lo": lo, "hi": hi}
+        u = lambda lo, hi: {"lo": lo, "hi": hi, "code": None}
         units = [u(10, 12), u(20, 22), u(30, 32)]
         spikes = [(11, 2, 0.9), (21, 1, 0.9), (31, 2, 0.9)]
         self.assertEqual(S._tk_assign(units, spikes), [0, 1, 2])
         self.assertEqual(S._tk_assign(units, spikes[:2]), [0, 1, None])           # the last unit has no spike
         self.assertEqual(S._tk_assign(units[:2], [(11, 2, 0.9), (12, 1, 0.9), (21, 2, 0.9)]), [0, 2])   # two spikes inside one unit: the nearer-in-order keeps it
         self.assertEqual(S._tk_assign([u(10, 12)], [(80, 2, 0.9)]), [None])       # too far to belong
+        # the class tie-breaker: two spikes M, M for units (light, heavy) - the second M belongs to the heavy unit, not to the light one
+        lt, hv = dict(u(10, 12), code="R"), dict(u(20, 22), code="M")
+        self.assertEqual(S._tk_assign([lt, hv], [(11, 2, 0.9), (21, 1, 0.9)]), [0, 1])
 
     def test_spikes_are_the_peaks_of_runs_of_one_class(self):
         P = np.zeros((10, 4)); P[:, 0] = 1

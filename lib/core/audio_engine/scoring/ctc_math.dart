@@ -265,3 +265,48 @@ int prefixEnd(List<int> exp, List<int> dec) {
   }
   return bi;
 }
+
+/// `-log P(seq | frames [0, t])` for EVERY prefix length t + 1 = 1..frames, from ONE forward pass (the same recursion as [ctcNll]). Mirrors ctc_prefix_nlls in scoring.py.
+Float64List ctcPrefixNlls(Float64List lp, int v, int frames, List<int> seq) {
+  final Float64List out = Float64List(frames);
+  if (seq.isEmpty) {
+    double s = 0;
+    for (int t = 0; t < frames; t++) {
+      s -= lp[t * v + kQpsBlank];
+      out[t] = s;
+    }
+    return out;
+  }
+  final int n = seq.length;
+  final int sCount = 2 * n + 1;
+  final List<int> ext = List<int>.filled(sCount, kQpsBlank);
+  for (int i = 0; i < n; i++) {
+    ext[2 * i + 1] = seq[i];
+  }
+  final List<bool> skip = List<bool>.filled(sCount, false);
+  for (int i = 2; i < sCount; i++) {
+    skip[i] = ext[i] != kQpsBlank && ext[i] != ext[i - 2];
+  }
+  Float64List a = Float64List(sCount)..fillRange(0, sCount, _neg);
+  Float64List b = Float64List(sCount);
+  a[0] = lp[kQpsBlank];
+  a[1] = lp[ext[1]];
+  out[0] = -_lae(a[sCount - 1], a[sCount - 2]);
+  for (int t = 1; t < frames; t++) {
+    for (int s = 0; s < sCount; s++) {
+      double acc = a[s];
+      if (s >= 1) {
+        acc = _lae(acc, a[s - 1]);
+      }
+      if (s >= 2 && skip[s]) {
+        acc = _lae(acc, a[s - 2]);
+      }
+      b[s] = acc + lp[t * v + ext[s]];
+    }
+    final Float64List tmp = a;
+    a = b;
+    b = tmp;
+    out[t] = -_lae(a[sCount - 1], a[sCount - 2]);
+  }
+  return out;
+}

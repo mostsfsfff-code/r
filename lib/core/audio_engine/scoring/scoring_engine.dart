@@ -380,16 +380,24 @@ const Map<String, String> _tkFamily = <String, String>{
   'ص': 'سزش', 'س': 'صشز', 'ض': 'دظذ', 'د': 'ضتذ', 'ط': 'تد', 'ت': 'طدث', 'ظ': 'ذزض', 'ذ': 'ظزد',
   'خ': 'حك', 'ح': 'خه', 'غ': 'عق', 'ع': 'غء', 'ق': 'كءغ', 'ك': 'قخ', 'ر': 'ل', 'ل': 'ر',
 };
-const Set<String> _tkLightChecked = <String>{'س', 'د', 'ت', 'ذ', 'ك', 'ح', 'ر', 'ل', 'ا'};
+const Set<String> _tkLightChecked = <String>{'ب', 'ت', 'ث', 'ج', 'ح', 'د', 'ذ', 'ز', 'س', 'ش', 'ع', 'ف', 'ك', 'م', 'ن', 'ه', 'ر', 'ل', 'ا'};
+// the letters judged for thickening before 0.9.8; the others need a stronger proof (114:1 «الناس»: ن M 0.78 / R 0.66 on a correct reading)
+const Set<String> _tkLightCore = <String>{'س', 'د', 'ت', 'ذ', 'ك', 'ح', 'ر', 'ل', 'ا'};
+const double _tkStrongExt = 0.90;
 // The emphatic pairs: a heavy letter read light is heard by the phoneme head as its light partner (ط->ت ...), and the other way round.
 const Map<String, String> _tkPartner = <String, String>{
   'ص': 'س', 'ض': 'د', 'ط': 'ت', 'ظ': 'ذ', 'ق': 'ك', 'س': 'ص', 'د': 'ض', 'ت': 'ط', 'ذ': 'ظ', 'ك': 'ق',
 };
-const double _tkStrong = 0.80; // the spike a unit owns is this sure of the WRONG class: error
+const double _tkStrong = 0.80; // a HEAVY letter read light: the head is least sure of the ghain / kha / qaf, so the bar is high
+const double _tkStrongLight = 0.60; // a LIGHT letter read heavy: the judged units are bimodal (525 below .35, 75 above .9 of 700), the few between were thickened letters
+const double _tkRightOk = 0.80; // a sure spike of the REQUIRED class inside the same unit outweighs a wrong one beside it
+const int _tkErrGap = 0; // only a spike INSIDE the unit's padded span can convict it
+const double _tkSureOwn = 0.90; // a heavy letter whose own spike says light with this much is an error even if the phoneme head heard another letter there
+const double _tkCClass = 0.25; // DP tie-breaker: a spike of a class the unit does not expect
 const double _tkCorr = 0.50; // ... or this sure AND the phoneme head heard the partner letter: error
 const double _tkHold = 0.35; // weaker: a doubt (held for the full-context pass, which resolves it)
 const int _tkPad = 4;
-const int _tkMaxGap = 14; // frames (50 fps) a spike may lie from a unit's padded span
+const int _tkMaxGap = 20; // frames (50 fps) a spike may lie from a unit's padded span
 const double _tkCMiss = 0.5;
 const double _tkCExtra = 0.5;
 const int _tkSkipFrames = 12; // no unit starting within 0.24 s of the start can be an error (the first frame of a recording is confidently wrong)
@@ -451,7 +459,9 @@ List<int> _tkAssign(List<_TkUnit> units, List<_TkSpike> spikes) {
       if (i > 0 && j > 0) {
         final int g = _tkGap(units[i - 1], spikes[j - 1].frame);
         if (g <= _tkMaxGap) {
-          final double c = dp[i - 1][j - 1] + 0.9 * g / _tkMaxGap;
+          final String? uc = units[i - 1].code;
+          final bool miss = uc != null && (spikes[j - 1].cls == 2) == (uc == 'M' || uc == 'L');
+          final double c = dp[i - 1][j - 1] + 0.9 * g / _tkMaxGap + (miss ? _tkCClass : 0.0);
           if (c < best) {
             best = c;
             b = 3;
@@ -628,6 +638,10 @@ void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<E
   }
   final List<_TkUnit> units = _tkUnits(exp, spans, wmap, words, toks);
   final List<int> own = _tkAssign(units, spikes);
+  final Set<int> taken = <int>{
+    for (final int o in own)
+      if (o >= 0) o,
+  };
   for (int ui = 0; ui < units.length; ui++) {
     final _TkUnit u = units[ui];
     final String? code = u.code;
@@ -660,34 +674,51 @@ void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<E
         }
       }
       if (!explained) {
-        continue; // nothing in this window is this letter or its confusion: the alignment slipped
+        // nothing in this window is this letter or its confusion: the alignment may have slipped - unless the head's own spike for a heavy letter sits
+        // inside the unit and is sure it is light (kha heard as fa: both heads agree there is no kha)
+        final int k0 = own[ui];
+        if (!(heavyExpected && k0 >= 0 && _tkGap(u, spikes[k0].frame) <= _tkErrGap && pr[spikes[k0].frame * k + 2] >= _tkSureOwn)) {
+          continue;
+        }
       }
     }
     final String? partner = _tkPartner[sym];
     final bool corroborated = partner != null && heard.contains(partner) && (heavyExpected ? !heard.contains(sym) : true);
+    // the evidence of a unit: the spike it owns, plus the SURPLUS spikes (owned by no unit) that fall inside its own padded span
+    final int sk = own[ui];
+    final List<int> cands = <int>[
+      if (sk >= 0) sk,
+      for (int j = 0; j < spikes.length; j++)
+        if (!taken.contains(j) && _tkGap(u, spikes[j].frame) <= _tkErrGap) j,
+    ];
     double wrong = 0;
     double right = 0;
     String? heardCode;
-    final int sk = own[ui];
-    if (sk >= 0) {
-      final int f = spikes[sk].frame;
+    bool inside = false;
+    for (final int j in cands) {
+      final int f = spikes[j].frame;
       final double mof = pr[f * k + 1];
       final double light = pr[f * k + 2];
       final double low = pr[f * k + 3];
-      if (heavyExpected) {
-        wrong = light;
-        right = mof + low;
-        heardCode = 'R';
-      } else {
-        wrong = mof + low;
-        right = light;
-        heardCode = mof >= low ? 'M' : 'L';
+      final double w = heavyExpected ? light : mof + low;
+      final double r = heavyExpected ? mof + low : light;
+      if (_tkGap(u, f) <= _tkErrGap) {
+        inside = true;
+      }
+      if (w > wrong) {
+        wrong = w;
+        heardCode = heavyExpected ? 'R' : (mof >= low ? 'M' : 'L');
+      }
+      if (r > right) {
+        right = r;
       }
     }
-    final bool strong = wrong >= _tkStrong;
-    final bool corr = wrong >= _tkCorr && corroborated;
-    // no spike of its own, but the phoneme head heard the light partner of a heavy letter and not the letter itself (ط->ت): tarqeeq, as the ear hears it
-    final bool silent = sk < 0 && heavyExpected && corroborated;
+    final double bar = heavyExpected ? _tkStrong : (_tkLightCore.contains(sym) ? _tkStrongLight : _tkStrongExt);
+    final bool sureRight = right >= ((heavyExpected || _tkLightCore.contains(sym)) ? _tkRightOk : 0.5);
+    final bool strong = inside && wrong >= bar && !sureRight;
+    final bool corr = inside && wrong >= _tkCorr && corroborated && !sureRight;
+    // no spike at all, but the phoneme head heard the light partner of a heavy letter and not the letter itself (ط->ت): tarqeeq, as the ear hears it
+    final bool silent = cands.isEmpty && heavyExpected && corroborated;
     final TokenEvidence t = toks[u.p];
     if (strong || corr || silent) {
       final String shown = silent ? 'R' : (heardCode ?? 'R');
@@ -703,7 +734,7 @@ void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<E
           ..eventAlt = '$code$shown';
         _raise(t, Tier.error);
       }
-    } else if (wrong >= _tkHold || (sk < 0 && heavyExpected && partner != null && heard.contains(partner))) {
+    } else if (wrong >= _tkHold || (cands.isEmpty && heavyExpected && partner != null && heard.contains(partner)) || (cands.isNotEmpty && wrong >= bar && (sureRight || !inside))) {
       t
         ..tkExp = code
         ..tkHeard = heardCode ?? 'R'
@@ -747,6 +778,75 @@ void _waslVowel(Float64List lpV, int frames, List<int> exp, String uthmani, List
       ..eventAlt = kQpsVocab[alt] + want; // heard + expected (two code points)
   }
   _raise(rec, Tier.error);
+}
+
+// 0.9.8 — the audio handed to the final judge is the whole stash of the ayah and the reciter very often goes ON into the next one. The forced alignment must explain every
+// frame, so it stretched the last letters of THIS ayah over the sounds of the NEXT one (1:3: the meem of «الرحيم» pinned on the meem of «مالك»; the fatha of that meem was judged
+// as the vowel of the last letter). The cost of the expected sequence over the first t frames only FALLS where a sound of it is explained, is flat through the pause and then only
+// RISES with every foreign sound: the ayah ends at the plateau that follows the LAST drop. (The global minimum is wrong when the audio STARTS with the previous ayah: 109:2.)
+// The last letter's own vowel belongs to the ayah (exp + one harakah that beats exp alone) - but not a vowel behind another consonant the decode hears (8:3 «ء ُ»).
+// Mirrors ayah_tail_cut in scoring.py.
+const double _tailTol = 2.0;
+const double _tailDrop = 3.0; // a step that lowers the cost by this much explains one of the sounds
+const double _tailVowelGain = 3.0;
+const int _tailVowelSpan = 8; // frames behind the plateau in which that vowel is looked for
+const int _tailMinTrim = 4; // frames: less than that is only silence
+
+int _ayahTailCut(Float64List lpC, int frames, List<int> exp) {
+  if (frames < 2 || exp.isEmpty) {
+    return frames;
+  }
+  const int v = kQpsClasses;
+  final Float64List nl0 = ctcPrefixNlls(lpC, v, frames, exp);
+  final Float64List nl = Float64List.fromList(nl0);
+  if (!kHarakatIds.contains(exp.last)) {
+    for (final int h in kHarakatIds) {
+      final Float64List n2 = ctcPrefixNlls(lpC, v, frames, <int>[...exp, h]);
+      for (int t = 0; t < frames; t++) {
+        if (n2[t] < nl[t]) {
+          nl[t] = n2[t];
+        }
+      }
+    }
+  }
+  double m = nl0[0];
+  for (int t = 1; t < frames; t++) {
+    if (nl0[t] < m) {
+      m = nl0[t];
+    }
+  }
+  if (m > 1e6) {
+    return frames;
+  }
+  int t0 = -1; // the LAST drop, read on exp alone: a harakah appended to exp can "explain" the vowel of the NEXT word
+  for (int t = 1; t < frames; t++) {
+    if (nl0[t] <= nl0[t - 1] - _tailDrop) {
+      t0 = t;
+    }
+  }
+  if (t0 < 0) {
+    return frames;
+  }
+  final ({List<int> tokens, List<List<int>> spans}) dec = greedyDecode(lpC, v, frames);
+  int wall = frames; // the first OTHER consonant heard after the last letter began: its vowel is not ours
+  for (int j = 0; j < dec.tokens.length; j++) {
+    if (dec.spans[j][0] >= t0 + 3 && dec.tokens[j] != exp.last && _tokenClass(dec.tokens[j]) == 'consonant') {
+      wall = dec.spans[j][0];
+      break;
+    }
+  }
+  int t = t0;
+  while (t + 1 < frames && nl0[t + 1] <= nl0[t0] + _tailTol) {
+    t++; // the plateau of exp alone (silence, a lengthened last letter)
+  }
+  int end = t;
+  final int stop = math.min(frames, math.min(wall, t + 1 + _tailVowelSpan));
+  for (int u = t + 1; u < stop; u++) {
+    if (nl[u] <= nl0[t0] + _tailTol && nl0[u] - nl[u] >= _tailVowelGain) {
+      end = u; // the last letter's own vowel just behind the plateau (its first frame is the weakest: no contiguity needed)
+    }
+  }
+  return frames - (end + 1) >= _tailMinTrim ? end + 1 : frames;
 }
 
 AyahJudgement judgeAyah(
@@ -800,6 +900,16 @@ AyahJudgement judgeAyah(
     }
   }
 
+  final int framesFull = frames;
+  if (ayahEnd) {
+    final int cut = _ayahTailCut(lpC, frames, exp);
+    if (cut < frames) {
+      // the next ayah's sounds (or anything else after this one) are not judged with it
+      frames = cut;
+      frames50 = math.min(frames50, 2 * cut);
+      tkFrames = math.min(tkFrames, 2 * cut);
+    }
+  }
   final ({List<int> tokens, List<List<int>> spans}) dec = greedyDecode(lpC, v, frames);
   final List<List<int>>? spans = viterbiSpans(lpC, v, frames, exp);
   if (spans == null) {
@@ -902,7 +1012,8 @@ AyahJudgement judgeAyah(
     }
   }
 
-  _repeatedWords(exp, wmap, dec.tokens, toks);
+  // a word said twice IS what follows the ayah's end: it is judged on the whole audio
+  _repeatedWords(exp, wmap, framesFull == frames ? dec.tokens : greedyDecode(lpC, v, framesFull).tokens, toks);
   if (tk50 != null && tkFrames > 0) {
     // tkLp50 = the phoneme stream of the SAME pass as tk50 (the full-context pass); without it the committed chunks' stream is used
     _tafkheemNotes(exp, spans, wmap, words, tk50, tkFrames, toks, tkLp50 ?? lp50, tkLp50 != null ? tkFrames : frames50);

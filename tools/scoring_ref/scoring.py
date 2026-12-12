@@ -86,6 +86,81 @@ def ctc_nll(lp: np.ndarray, seq: list[int]) -> float:
     return float(-tot)
 
 
+def ctc_prefix_nlls(lp: np.ndarray, seq: list[int]) -> np.ndarray:
+    """-log P(seq | lp[:t]) for EVERY prefix length t = 1..T, from ONE forward pass (the same recursion as ctc_nll)."""
+    T = lp.shape[0]
+    if not seq:
+        return -np.cumsum(lp[:, BLANK])
+    ext = [BLANK]
+    for q in seq:
+        ext += [q, BLANK]
+    S = len(ext)
+    e = np.array(ext)
+    skip = np.zeros(S, dtype=bool)
+    for i in range(2, S):
+        skip[i] = ext[i] != BLANK and ext[i] != ext[i - 2]
+    a = np.full(S, NEG)
+    a[0] = lp[0, BLANK]
+    if S > 1:
+        a[1] = lp[0, ext[1]]
+    out = np.empty(T)
+    out[0] = -(np.logaddexp(a[-1], a[-2]) if S > 1 else a[-1])
+    for t in range(1, T):
+        p1 = np.concatenate(([NEG], a[:-1]))
+        p2 = np.concatenate(([NEG, NEG], a[:-2]))
+        p2 = np.where(skip, p2, NEG)
+        a = np.logaddexp(np.logaddexp(a, p1), p2) + lp[t, e]
+        out[t] = -(np.logaddexp(a[-1], a[-2]) if S > 1 else a[-1])
+    return out
+
+
+# 0.9.8 — the audio handed to the final judge is the whole stash of the ayah, and the reciter very often goes ON into the next one («الرحيمِ مالكِ ...»). The CTC forced
+# alignment must explain every frame, so it stretched the last letters of THIS ayah over the sounds of the NEXT one: the meem of «الرحيم» was pinned on the meem of «مالك»,
+# and the fatha of that meem was judged as the vowel the reciter gave the last letter (1:3: kasra read, fatha judged, the reader objected).  The cost of the expected
+# sequence over the first t frames is minimal where the ayah ends and stays flat through the pause, then jumps with every foreign sound (1:3: 10.8 at 74 frames, 45.5 at 76,
+# 232 at the end).  So the audio is cut at the LAST frame whose cost is within TAIL_TOL of the minimum: all the silence / the lengthened last letter stays, the next ayah goes.
+TAIL_TOL = 2.0
+TAIL_VOWEL_GAIN = 3.0         # the last letter's own vowel may carry the plateau only where exp + harakah beats exp alone by this much, and only before the next consonant the greedy decode hears
+TAIL_DROP = 3.0              # a step that lowers the cost of the expected sequence by this much explains one of its sounds
+TAIL_VOWEL_SPAN = 8         # frames behind the plateau in which that vowel is looked for
+TAIL_MIN_TRIM = 4            # frames: less than that is only silence
+
+
+def ayah_tail_cut(lp: np.ndarray, exp: list[int]) -> int:
+    """Number of frames of `lp` that belong to the ayah `exp` (== len(lp) when nothing foreign follows it).
+    The cost of exp over the first t frames only FALLS where a sound of exp is explained; after the last sound it is flat through the pause and then only RISES with every foreign
+    sound.  So the ayah ends at the plateau that follows the LAST drop.  (The earlier version took the global minimum: wrong when the audio STARTS with the previous ayah, as in
+    109:2, where the minimum is an early, squeezed alignment.)  The vowel of the last letter is part of the ayah: the cost of a prefix is the cheapest of exp and exp + one harakah."""
+    T = lp.shape[0]
+    if T < 2 or not exp:
+        return T
+    nl0 = ctc_prefix_nlls(lp, exp)
+    nl = nl0
+    if VOCAB[exp[-1]] not in HARAKAT:
+        for h in HARAKAT:
+            nl = np.minimum(nl, ctc_prefix_nlls(lp, exp + [CID[h]]))
+    if float(nl0.min()) > 1e6:
+        return T
+    drops = np.nonzero(nl0[1:] <= nl0[:-1] - TAIL_DROP)[0]            # the DROPS are read on exp alone: a harakah appended to exp can "explain" the vowel of the NEXT word (8:3 «أُولٰئك»)
+    if not len(drops):
+        return T
+    t0 = int(drops[-1]) + 1
+    dec, dsp = greedy_decode(lp)
+    wall = T                                                           # the first OTHER consonant heard after the last letter began: its vowel is not ours (8:3 «ء ُ», 1:3 «مَ»)
+    for tk_, sp in zip(dec, dsp):
+        if sp[0] >= t0 + 3 and tk_ != exp[-1] and token_class(VOCAB[tk_]) == "consonant":
+            wall = sp[0]
+            break
+    t = t0
+    while t + 1 < T and nl0[t + 1] <= nl0[t0] + TAIL_TOL:             # the plateau of exp alone (silence, a lengthened last letter)
+        t += 1
+    end = t
+    for u in range(t + 1, min(T, wall, t + 1 + TAIL_VOWEL_SPAN)):      # ... and the last letter's own vowel just behind it (its first frame is the weakest: no contiguity needed)
+        if nl[u] <= nl0[t0] + TAIL_TOL and nl0[u] - nl[u] >= TAIL_VOWEL_GAIN:
+            end = u
+    return end + 1 if T - (end + 1) >= TAIL_MIN_TRIM else T
+
+
 def viterbi_spans(lp: np.ndarray, seq: list[int]):
     """Forced alignment of seq to frames. Returns list of (start,end_exclusive) per token, or None if impossible."""
     T = lp.shape[0]
@@ -730,7 +805,10 @@ TK_FAMILY = {"ص": "سزش", "س": "صشز", "ض": "دظذ", "د": "ضتذ", "ط
              "ق": "كءغ", "ك": "قخ", "ر": "ل", "ل": "ر"}
 # A LIGHT expectation is judged only for the letters whose heavy reading is a real mistake: the light partners of the istila letters (س د ت ذ ك ح) and, with
 # labels, ra / lam / alif.  Other letters (the pharyngeals ع ه, و ج ف ن ...) take colour from a heavy neighbour and would only raise false alarms.
-TK_LIGHT_CHECKED = frozenset("سدتذكح") | frozenset("رلا")
+# every plain light letter can be read heavy (the head spikes M for any unit: 985 light units on 41 recordings, 3 with M >= 0.45, all >= 0.98 - ع ف ن)
+TK_LIGHT_CHECKED = frozenset("بتثجحدذزسشعفكمنه") | frozenset("رلا")
+TK_LIGHT_CORE = frozenset("سدتذكح") | frozenset("رلا")   # the letters judged for thickening before 0.9.8; the others need a stronger proof (114:1 «الناس»: ن M 0.78 / R 0.66 on a correct reading)
+TK_STRONG_EXT = 0.90
 TK_CODE = {1: "M", 2: "R", 3: "L"}
 
 
@@ -757,14 +835,19 @@ TK_ACTIVE_PAD = 2            # frames added either side of the speaking span (fi
 #      partner letter).  Weaker evidence (>= TK_NOTE_CONF) makes the token a DOUBT: in a quick (live-window) pass that keeps the word from being finalised, so it
 #      waits for the full-context pass (which resolves doubts: `resolve_doubts`); in the full-context pass a doubt becomes "ok".
 # ---------------------------------------------------------------------------------------------------------------------
-TK_STRONG = 0.80
+TK_STRONG = 0.80             # a HEAVY letter read light: the head is least sure of the ghain / kha / qaf (it said light 0.55 for a correct ghain), so the bar is high
+TK_STRONG_LIGHT = 0.60       # a LIGHT letter read heavy: 700 judged units on 41 recordings are bimodal (525 below .35, 75 above .9), the few in between were thickened letters
 TK_CORR = 0.50
 TK_HOLD = 0.35               # weaker than that is no evidence at all; between TK_HOLD and the proof levels the token is a DOUBT (held for the full-context pass)
 TK_SPIKE_MIN = 0.30          # a head peak weaker than this is not a spike
 TK_PAD = 4                   # frames (50 fps) of slack either side of a unit's span when pairing it with a spike
-TK_MAX_GAP = 14              # a spike farther than this from a unit's padded span cannot belong to it (0.28 s)
+TK_MAX_GAP = 20              # a spike farther than this from a unit's padded span cannot belong to it (0.40 s); the head bunches its spikes after a long madd
+TK_ERR_GAP = 0               # ... but only a spike INSIDE the unit's padded span can convict it; a farther one leaves a doubt
+TK_SURE_OWN = 0.90           # a heavy letter whose own spike (inside its span) says light with this much is an error even if the phoneme head heard another letter there (خ->ف)
 TK_C_MISS = 0.5              # DP: a unit without a spike
 TK_C_EXTRA = 0.5             # DP: a spike without a unit
+TK_RIGHT_OK = 0.80           # a spike of the REQUIRED class this sure inside the same unit outweighs a wrong one beside it
+TK_C_CLASS = 0.25            # DP: a spike whose class is not the unit's expected one (a tie-breaker only: a sure spike still keeps its unit when the alternative is a far one)
 TK_PARTNER = {"ص": "س", "ض": "د", "ط": "ت", "ظ": "ذ", "ق": "ك", "س": "ص", "د": "ض", "ت": "ط", "ذ": "ظ", "ك": "ق"}
 
 
@@ -810,7 +893,9 @@ def _tk_assign(units, spikes):
             if i > 0 and j > 0:
                 g = _tk_gap(units[i - 1], spikes[j - 1][0])
                 if g <= TK_MAX_GAP:
-                    c = dp[i - 1][j - 1] + 0.9 * g / TK_MAX_GAP
+                    code = units[i - 1]["code"]
+                    miss = code is not None and (spikes[j - 1][1] == 2) == (code in ("M", "L"))
+                    c = dp[i - 1][j - 1] + 0.9 * g / TK_MAX_GAP + (TK_C_CLASS if miss else 0.0)
                     if c < best:
                         best, b = c, 3
             dp[i][j], bt[i][j] = best, b
@@ -902,6 +987,7 @@ def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):   # lp50: t
     spikes = [sp for sp in _tk_spikes(P, P.argmax(1)) if sp[2] >= TK_SPIKE_MIN]
     units = _tk_units(toks, exp, spans, wmap, words)
     own = _tk_assign(units, spikes)
+    taken = {k for k in own if k is not None}
     for ui, u in enumerate(units):
         code, sym, p = u["code"], u["sym"], u["p"]
         if code is None or sym not in TK_PLAIN_LETTERS:
@@ -916,33 +1002,44 @@ def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):   # lp50: t
         if am50 is not None:
             heard = {VOCAB[c] for c in am50[lo:hi] if c != 0 and VOCAB[c] in TK_PLAIN_LETTERS}
             if not (sym in heard or (heard & set(TK_FAMILY.get(sym, "")))):
-                continue                                              # nothing in this window is this letter or its confusion: the alignment slipped
+                # nothing in this window is this letter or its confusion: the alignment may have slipped - unless the head's own spike for a heavy letter
+                # sits inside the unit and is sure it is light (kha heard as fa: both heads agree there is no kha)
+                k0 = own[ui]
+                if not (heavy_expected and k0 is not None and _tk_gap(u, spikes[k0][0]) <= TK_ERR_GAP and float(P[spikes[k0][0]][2]) >= TK_SURE_OWN):
+                    continue
         partner = TK_PARTNER.get(sym)
-        if heavy_expected:
-            corroborated = partner is not None and partner in heard and sym not in heard      # the light partner heard INSTEAD of the heavy letter
-        else:
-            corroborated = partner is not None and partner in heard                             # the heavy partner heard next to the light letter
+        corroborated = partner is not None and partner in heard and (sym not in heard if heavy_expected else True)
+        # the evidence of a unit: the spike it owns, plus the SURPLUS spikes (owned by no unit) that fall inside its own padded span - the head sometimes emits
+        # two or three for one letter (the old «الصِّرَٰطَ» take: light 0.99, light 0.61, heavy 0.66 inside the sad). A convicting spike counts unless a sure
+        # spike of the REQUIRED class stands beside it.
+        k = own[ui]
+        cands = ([k] if k is not None else []) + [j for j in range(len(spikes)) if j not in taken and _tk_gap(u, spikes[j][0]) <= TK_ERR_GAP]
         wrong = right = 0.0
         heard_code = None
-        k = own[ui]
-        if k is not None:
-            f = spikes[k][0]
-            row = P[f]
+        inside = False
+        for j in cands:
+            row = P[spikes[j][0]]
             if heavy_expected:
-                wrong, right, heard_code = float(row[2]), float(row[1] + row[3]), "R"
+                w_, r_, hc = float(row[2]), float(row[1] + row[3]), "R"
             else:
-                wrong, right = float(row[1] + row[3]), float(row[2])
-                heard_code = "M" if row[1] >= row[3] else "L"
-        strong = wrong >= TK_STRONG
-        corr = wrong >= TK_CORR and corroborated
+                w_, r_, hc = float(row[1] + row[3]), float(row[2]), ("M" if row[1] >= row[3] else "L")
+            if _tk_gap(u, spikes[j][0]) <= TK_ERR_GAP:
+                inside = True
+            if w_ > wrong:
+                wrong, heard_code = w_, hc
+            right = max(right, r_)
+        bar = TK_STRONG if heavy_expected else (TK_STRONG_LIGHT if sym in TK_LIGHT_CORE else TK_STRONG_EXT)
+        sure_right = right >= (TK_RIGHT_OK if heavy_expected or sym in TK_LIGHT_CORE else 0.5)
+        strong = inside and wrong >= bar and not sure_right
+        corr = inside and wrong >= TK_CORR and corroborated and not sure_right
         # no spike of its own, but the phoneme head heard the light partner of a heavy letter and not the letter itself (ط->ت): tarqeeq, as the ear hears it
-        silent = k is None and heavy_expected and corroborated
+        silent = not cands and heavy_expected and corroborated
         if strong or corr or silent:
             toks[p]["tk"] = {"exp": code, "heard": "R" if silent else heard_code, "conf": round(wrong, 3), "other": round(right, 3)}
             if u["lo"] >= TK_SKIP_FRAMES and toks[p]["tier"] in ("ok", "doubt"):
                 toks[p]["event"] = {"kind": "tafkheem", "margin": round(wrong, 3), "alt": code + toks[p]["tk"]["heard"]}
                 _raise(toks[p], "error")
-        elif wrong >= TK_HOLD or (k is None and heavy_expected and partner is not None and partner in heard):
+        elif wrong >= TK_HOLD or (not cands and heavy_expected and partner is not None and partner in heard) or (cands and wrong >= bar and (sure_right or not inside)):
             toks[p]["tk"] = {"exp": code, "heard": heard_code or "R", "conf": round(wrong, 3), "other": round(right, 3)}
             _raise(toks[p], "doubt")                                   # held for the full-context pass; a full-context (decisive) pass resolves it to ok
 
@@ -966,6 +1063,17 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
     lp_v = log_softmax(logits, T_["vowel"])
     lp_c = log_softmax(logits, T_["consonant"])
     exp, wmap, ivs = build_expected(words)
+    lp_c_full = lp_c
+    if ayah_end:
+        cut = ayah_tail_cut(lp_c, exp)
+        if cut < len(lp_c):                                          # the next ayah's sounds (or anything else after this one) are not judged with it
+            lp_v, lp_c, logits = lp_v[:cut], lp_c[:cut], logits[:cut]
+            if lp50 is not None:
+                lp50 = lp50[:2 * cut]
+            if tk50 is not None:
+                tk50 = tk50[:2 * cut]
+            if tk_lp50 is not None:
+                tk_lp50 = tk_lp50[:2 * cut]
     dec, dspans = greedy_decode(lp_c)
     spans = viterbi_spans(lp_c, exp)
     if spans is None:
@@ -1017,7 +1125,11 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
             _wasl_vowel(lp_v, exp, words[-1]["uthmani"], toks)
         else:
             _waqf_vowel(lp_v, exp, dec, ins, toks)
-    _repeated_words(exp, wmap, dec, ins, toks)
+    if lp_c_full is lp_c:
+        _repeated_words(exp, wmap, dec, ins, toks)
+    else:                                                            # a word said twice IS what follows the ayah's end: it is judged on the whole audio
+        rep_dec, _rs = greedy_decode(lp_c_full)
+        _repeated_words(exp, wmap, rep_dec, edit_align(exp, rep_dec)[1], toks)
     if tk50 is not None:
         _tafkheem_notes(toks, exp, spans, wmap, words, tk50, tk_lp50 if tk_lp50 is not None else lp50)
     if decisive: resolve_doubts(toks)
