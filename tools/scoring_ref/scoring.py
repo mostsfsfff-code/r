@@ -1044,6 +1044,36 @@ def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):   # lp50: t
             _raise(toks[p], "doubt")                                   # held for the full-context pass; a full-context (decisive) pass resolves it to ok
 
 
+# 0.9.10 — the PARTNER rule.  The owner's observation (record 1:6 «المستقيم», 2026-12-12): the letter that should be flagged is the one the log shows as the least
+# confident - the sin 6.1 against its emphatic partner «ص» (every other consonant 10..99).  The phoneme head's own likelihood-ratio test of a letter against its emphatic /
+# plain partner (س/ص ت/ط د/ض ذ/ظ ك/ق) needs no tafkheem head at all and works in the quick window too.  Measured on the owner's records: a gop <= 7.5 against the PARTNER
+# catches 21 of 26 error units (every thick sin of «المستقيم»: 4.8 / 5.2 / 7.1), and flags 4 of 86 partner units on 20 correct Husary / Shuraym clips (0.2 per clip).
+# The owner asked for this strictness: TK_PARTNER_GOP is the only knob (lower = fewer accusations).
+TK_PARTNER_GOP = 7.5
+# ك/ق are left out: 3 of the 12 false flags on expert clips and not one of the owner's error units (his thick kaf of «كفروا» scores 15.5)
+TK_PARTNER_RULE = {a: b for a, b in TK_PARTNER.items() if a not in "كق"}
+
+
+def _partner_confusion(toks, exp, spans, wmap):
+    for p, t in enumerate(toks):
+        if t["class"] != "consonant" or t.get("gop") is None or t["tier"] not in ("ok", "doubt"):
+            continue
+        sym = VOCAB[exp[p]]
+        partner = TK_PARTNER_RULE.get(sym)
+        if partner is None or t.get("alt") != partner or t["gop"] > TK_PARTNER_GOP:
+            continue
+        if p > 0 and wmap[p - 1] == wmap[p] and exp[p - 1] == exp[p] and toks[p - 1]["class"] == "consonant":
+            continue                                                  # the second letter of a doubled one: the first one carries the verdict
+        if 2 * spans[p][0] < TK_SKIP_FRAMES:
+            continue
+        heavy = sym in TK_HEAVY_LETTERS
+        code, heard = ("M", "R") if heavy else ("R", "M")
+        conf = round(min(1.0, 0.5 + (TK_PARTNER_GOP - t["gop"]) / (2 * TK_PARTNER_GOP)), 3)
+        t["tk"] = {"exp": code, "heard": heard, "conf": conf, "other": 0.0}
+        t["event"] = {"kind": "tafkheem", "margin": round(t["gop"], 3), "alt": code + heard}
+        _raise(t, "error")
+
+
 def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, rate_sps: float | None = None, lp50: np.ndarray | None = None,
                 ayah_end: bool = True, continues: bool = False, tajweed: bool = True, decisive: bool = False, tempo: float = 1.0,
                 tk50: np.ndarray | None = None, tk_lp50: np.ndarray | None = None):
@@ -1130,6 +1160,8 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
     else:                                                            # a word said twice IS what follows the ayah's end: it is judged on the whole audio
         rep_dec, _rs = greedy_decode(lp_c_full)
         _repeated_words(exp, wmap, rep_dec, edit_align(exp, rep_dec)[1], toks)
+    if tajweed:
+        _partner_confusion(toks, exp, spans, wmap)
     if tk50 is not None:
         _tafkheem_notes(toks, exp, spans, wmap, words, tk50, tk_lp50 if tk_lp50 is not None else lp50)
     if decisive: resolve_doubts(toks)

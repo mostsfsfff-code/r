@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import '../data/madina_text.dart';
+
 /// Unicode code points used when analysing Uthmani-script Arabic text.
 class ArabicChars {
   ArabicChars._();
@@ -227,8 +229,12 @@ List<String> madinahWords(List<String> words) {
   return out;
 }
 
-/// [splitAyahWords] with the tanween drawn as in the Madinah mushaf: what every reading / recitation screen shows.
-List<String> splitAyahWordsForDisplay(String text) => madinahWords(splitAyahWords(text));
+/// What every reading / recitation screen shows: the Madinah mushaf's own text ([MadinaText], waqf signs included); a text that is not a whole ayah falls back to
+/// [splitAyahWords] with the tanween drawn as in the Madinah mushaf.
+List<String> splitAyahWordsForDisplay(String text) => MadinaText.ayahWords(text) ?? madinahWords(splitAyahWords(text));
+
+/// The whole ayah as the screens draw it (the Madinah mushaf script), words joined by one space.
+String ayahDisplayText(String text) => splitAyahWordsForDisplay(text).join(' ');
 
 /// First letter of [word] with its marks (used as a hint in memorization mode).
 /// When the word starts with hamzat wasl, the next letter is included too.

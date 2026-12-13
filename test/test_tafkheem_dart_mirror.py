@@ -29,7 +29,7 @@ def dart_crc32(data: bytes) -> int:
 
 class Constants(unittest.TestCase):
     def test_thresholds_match(self):
-        for name, val in (("_tkStrong", S.TK_STRONG), ("_tkStrongLight", S.TK_STRONG_LIGHT), ("_tkStrongExt", S.TK_STRONG_EXT), ("_tailTol", S.TAIL_TOL), ("_tkRightOk", S.TK_RIGHT_OK), ("_tkSureOwn", S.TK_SURE_OWN), ("_tkCClass", S.TK_C_CLASS), ("_tkCorr", S.TK_CORR), ("_tkHold", S.TK_HOLD), ("_tkCMiss", S.TK_C_MISS), ("_tkCExtra", S.TK_C_EXTRA),
+        for name, val in (("_tkStrong", S.TK_STRONG), ("_tkStrongLight", S.TK_STRONG_LIGHT), ("_tkPartnerGop", S.TK_PARTNER_GOP), ("_tkStrongExt", S.TK_STRONG_EXT), ("_tailTol", S.TAIL_TOL), ("_tkRightOk", S.TK_RIGHT_OK), ("_tkSureOwn", S.TK_SURE_OWN), ("_tkCClass", S.TK_C_CLASS), ("_tkCorr", S.TK_CORR), ("_tkHold", S.TK_HOLD), ("_tkCMiss", S.TK_C_MISS), ("_tkCExtra", S.TK_C_EXTRA),
                           ("_tkSpikeMin", S.TK_SPIKE_MIN)):
             m = re.search(r"const double %s = ([0-9.]+);" % name, SC)
             self.assertIsNotNone(m, name)
@@ -44,7 +44,7 @@ class Constants(unittest.TestCase):
             m = re.search(r"const Set<String> %s = <String>\{([^}]*)\};" % dart, SC)
             self.assertIsNotNone(m, dart)
             self.assertEqual(set(re.findall(r"'(.)'", m.group(1))), set(py), dart)
-        for dart, py in (("_tkFamily", S.TK_FAMILY), ("_tkPartner", S.TK_PARTNER)):
+        for dart, py in (("_tkFamily", S.TK_FAMILY), ("_tkPartner", S.TK_PARTNER), ("_tkPartnerRule", S.TK_PARTNER_RULE)):
             m = re.search(r"const Map<String, String> %s = <String, String>\{([^}]*)\};" % dart, SC)
             self.assertIsNotNone(m, dart)
             self.assertEqual(dict(re.findall(r"'(.)': '([^']*)'", m.group(1))), py, dart)
@@ -83,6 +83,18 @@ class Rule(unittest.TestCase):
                        "elif wrong >= TK_HOLD or (not cands and heavy_expected and partner is not None and partner in heard) or (cands and wrong >= bar and (sure_right or not inside)):",
                        "c = dp[i - 1][j - 1] + 0.9 * g / TK_MAX_GAP + (TK_C_CLASS if miss else 0.0)", "lo, hi = max(0, u[\"lo\"] - 4), min(F, u[\"hi\"] + 4)"):
             self.assertIn(needle, py)
+
+    def test_the_partner_rule_is_mirrored(self):
+        body = SC[SC.index("void _partnerConfusion("):SC.index("/// [tk] = log-probs")]
+        for needle in ("if (t.cls != 'consonant' || gop == null || (t.tier != Tier.ok && t.tier != Tier.doubt)) {", "final String? partner = _tkPartnerRule[sym];",
+                       "if (partner == null || t.alt != partner || gop > _tkPartnerGop) {",
+                       "if (p > 0 && wmap[p - 1] == wmap[p] && exp[p - 1] == exp[p] && toks[p - 1].cls == 'consonant') {",
+                       "if (2 * spans[p][0] < _tkSkipFrames) {", "..tkConf = math.min(1.0, 0.5 + (_tkPartnerGop - gop) / (2 * _tkPartnerGop))",
+                       "..eventAlt = '$code$heard';", "_raise(t, Tier.error);"):
+            self.assertIn(needle, body)
+        self.assertIn("if (tajweed) {\n    _partnerConfusion(exp, spans, wmap, toks);\n  }", SC)
+        py = open(os.path.join(ROOT, "tools/scoring_ref/scoring.py"), encoding="utf-8").read()
+        self.assertIn("if tajweed:\n        _partner_confusion(toks, exp, spans, wmap)", py)
 
     def test_it_runs_after_repeated_words_and_before_the_decisive_pass_in_both(self):
         self.assertLess(SC.index("_tafkheemNotes(exp, spans, wmap, words, tk50, tkFrames, toks, tkLp50 ?? lp50,"), SC.index("if (decisive) {"))

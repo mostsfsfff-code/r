@@ -564,6 +564,45 @@ List<_TkUnit> _tkUnits(List<int> exp, List<List<int>> spans, List<int> wmap, Lis
   return units;
 }
 
+// 0.9.10 — the PARTNER rule (mirror of _partner_confusion in scoring.py). The phoneme head's own likelihood-ratio test of a letter against its emphatic / plain partner
+// (س/ص ت/ط د/ض ذ/ظ): a gop <= _tkPartnerGop against the PARTNER is a tafkheem / tarqeeq error, with no tafkheem head needed (it works in the quick window too). Measured on the owner's
+// records: catches 20 of 26 error units, flags 8 of 168 partner units on 20 correct Husary / Shuraym clips x 2 chunk settings. ك/ق are left out (no error unit of the owner, 3 false flags).
+const double _tkPartnerGop = 7.5;
+const Map<String, String> _tkPartnerRule = <String, String>{'ص': 'س', 'ض': 'د', 'ط': 'ت', 'ظ': 'ذ', 'س': 'ص', 'د': 'ض', 'ت': 'ط', 'ذ': 'ظ'};
+
+void _partnerConfusion(List<int> exp, List<List<int>> spans, List<int> wmap, List<TokenEvidence> toks) {
+  for (int p = 0; p < toks.length; p++) {
+    final TokenEvidence t = toks[p];
+    final double? gop = t.gop;
+    if (t.cls != 'consonant' || gop == null || (t.tier != Tier.ok && t.tier != Tier.doubt)) {
+      continue;
+    }
+    final String sym = kQpsVocab[exp[p]];
+    final String? partner = _tkPartnerRule[sym];
+    if (partner == null || t.alt != partner || gop > _tkPartnerGop) {
+      continue;
+    }
+    if (p > 0 && wmap[p - 1] == wmap[p] && exp[p - 1] == exp[p] && toks[p - 1].cls == 'consonant') {
+      continue; // the second letter of a doubled one: the first one carries the verdict
+    }
+    if (2 * spans[p][0] < _tkSkipFrames) {
+      continue;
+    }
+    final bool heavy = _tkHeavyLetters.contains(sym);
+    final String code = heavy ? 'M' : 'R';
+    final String heard = heavy ? 'R' : 'M';
+    t
+      ..tkExp = code
+      ..tkHeard = heard
+      ..tkConf = math.min(1.0, 0.5 + (_tkPartnerGop - gop) / (2 * _tkPartnerGop))
+      ..tkOther = 0.0
+      ..eventKind = 'tafkheem'
+      ..eventMargin = gop
+      ..eventAlt = '$code$heard';
+    _raise(t, Tier.error);
+  }
+}
+
 /// [tk] = log-probs [tkFrames, 4] of the tafkheem head at 50 fps (lead dropped: the time axis of lp50).
 void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<ExpectedWord> words, Float64List tk, int tkFrames, List<TokenEvidence> toks,
     Float64List? lp50, int frames50) {
@@ -1014,6 +1053,9 @@ AyahJudgement judgeAyah(
 
   // a word said twice IS what follows the ayah's end: it is judged on the whole audio
   _repeatedWords(exp, wmap, framesFull == frames ? dec.tokens : greedyDecode(lpC, v, framesFull).tokens, toks);
+  if (tajweed) {
+    _partnerConfusion(exp, spans, wmap, toks);
+  }
   if (tk50 != null && tkFrames > 0) {
     // tkLp50 = the phoneme stream of the SAME pass as tk50 (the full-context pass); without it the committed chunks' stream is used
     _tafkheemNotes(exp, spans, wmap, words, tk50, tkFrames, toks, tkLp50 ?? lp50, tkLp50 != null ? tkFrames : frames50);

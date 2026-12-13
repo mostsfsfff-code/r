@@ -265,7 +265,7 @@ class _AyahRow extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(ayah.text, maxLines: 3, overflow: TextOverflow.ellipsis, textAlign: TextAlign.justify, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: 21, height: 1.8, color: MushafPalette.ink)),
+            Text(ayahDisplayText(ayah.text), maxLines: 3, overflow: TextOverflow.ellipsis, textAlign: TextAlign.justify, style: TextStyle(fontFamily: 'UthmanicHafs', fontSize: 21, height: 1.8, color: MushafPalette.ink)),
             const SizedBox(height: 4),
             Text(
               '${surah == null ? '' : 'سورة ${surah!.nameAr} • '}الآية ${toArabicDigits(ayah.number)}${page == null ? '' : ' • صفحة ${toArabicDigits(page!)}'}',

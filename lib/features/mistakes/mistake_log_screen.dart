@@ -12,6 +12,7 @@ import '../memorize_engine/widgets/mushaf_chrome.dart';
 import '../mushaf/surah_screen.dart';
 import '../../core/theme/rafiq_loader.dart';
 import '../../core/theme/app_motion.dart';
+import '../../core/data/madina_text.dart';
 
 /// Opens "سجل أخطائي" (from the mushaf index and from the recitation screen).
 Future<void> openMistakeLog(BuildContext context) {
@@ -296,7 +297,7 @@ class MistakeTile extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   decoration: tajweed ? BoxDecoration(color: MushafPalette.tajweedShade.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(6)) : null,
-                  child: Text(entry.wordText, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: 27, height: 1.7, color: tajweed ? MushafPalette.ink : MushafPalette.wrong)),
+                  child: Text(MadinaText.word(entry.wordText), style: TextStyle(fontFamily: MadinaText.fontFamily, fontSize: 27, height: 1.7, color: tajweed ? MushafPalette.ink : MushafPalette.wrong)),
                 ),
                 const SizedBox(width: 12),
                 Expanded(

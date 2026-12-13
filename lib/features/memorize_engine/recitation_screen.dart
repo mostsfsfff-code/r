@@ -400,7 +400,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
           onAyahLongPress: (int id) => _showAyahInfo(c, id),
           wordBuilder: (BuildContext context, int ayahId, int i, String text, double fontSize) {
             if (ayahId ~/ 1000 != widget.surah.id) {
-              return Text(text, softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: fontSize, height: 1.5, color: MushafPalette.mutedInk));
+              return Text(text, softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'UthmanicHafs', fontSize: fontSize, height: 1.5, color: MushafPalette.mutedInk));
             }
             final int ai = ayahId % 1000 - 1;
             final AyahProgress p = c.progressFor(ai);

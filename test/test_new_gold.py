@@ -27,12 +27,21 @@ class NewGold(unittest.TestCase):
         cls.meta = json.load(open(META, encoding="utf-8"))
 
     def test_no_false_errors_on_correct_recordings(self):
-        bad = []
+        bad, partner = [], []
         for tag in ("a", "b"):
             for k, m in self.meta["correct"].items():
                 r = self.S.judge_ayah(self.z[f"{tag}_{k}"].astype(np.float64), _words(self.ayah, m["s"], m["a0"], m["a1"]), lp50=self.z[f"{tag}50_{k}"].astype(np.float64))
-                bad += [(tag, m["src"], w["word"]) for w in r["words"] if w["tier"] == "error"]
+                for w in r["words"]:
+                    if w["tier"] != "error":
+                        continue
+                    ts = [t for t in w["tokens"] if t["tier"] == "error"]
+                    if ts and all((t.get("event") or {}).get("kind") == "tafkheem" and t.get("gop") is not None for t in ts):
+                        partner.append((tag, m["src"], w["word"]))       # the 0.9.10 PARTNER rule (owner asked for strictness)
+                    else:
+                        bad.append((tag, m["src"], w["word"]))
         self.assertEqual(bad, [])
+        # 8 partner flags on 20 expert clips x 2 chunk settings (0.2 per clip) is what gop <= 7.5 costs (measured 2026-12-12); raise TK_PARTNER_GOP only knowingly
+        self.assertLessEqual(len(partner), 8, partner)
 
     def test_doubts_on_correct_words_stay_rare(self):
         for tag in ("a", "b"):

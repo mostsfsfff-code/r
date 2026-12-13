@@ -11,6 +11,7 @@ import '../../core/theme/mushaf_palette.dart';
 import 'feedback_models.dart';
 import 'feedback_store.dart';
 import '../../core/theme/rafiq_loader.dart';
+import '../../core/data/madina_text.dart';
 
 /// Every objection the reader made, newest first: one card per word with its verdict, objection, notes and recording; a copy icon and a
 /// delete icon on each card, and at the top: copy everything, send everything (one zip with all the records and recordings), delete all.
@@ -172,7 +173,7 @@ class _FeedbackCenterScreenState extends State<FeedbackCenterScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(r.wordText, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: 28, height: 1.6, color: MushafPalette.ink)),
+                    Text(MadinaText.word(r.wordText), textDirection: TextDirection.rtl, style: TextStyle(fontFamily: MadinaText.fontFamily, fontSize: 28, height: 1.6, color: MushafPalette.ink)),
                     Text('سورة ${r.surahName} • آية ${toArabicDigits(r.ayah)} • كلمة ${toArabicDigits(r.wordNumber)}', style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, color: MushafPalette.mutedInk)),
                   ],
                 ),

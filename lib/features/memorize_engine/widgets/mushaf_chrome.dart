@@ -8,6 +8,7 @@ import '../../../core/theme/mushaf_ornaments.dart';
 import '../../../core/theme/mushaf_palette.dart';
 import '../recitation_session_controller.dart';
 import 'recitation_widgets.dart';
+import '../../../core/data/madina_text.dart';
 
 /// The bound head of a screen: a flat ink-green plate edged by a gold double rule, with the surah title in an illuminated
 /// cartouche between the back arrow and the tools, and a line of text under it.
@@ -112,7 +113,7 @@ class MushafPageHeader extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: <Widget>[
-          Text(showBasmala ? 'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ' : '', style: s),
+          Text(showBasmala ? MadinaText.basmala : '', style: s.copyWith(fontFamily: MadinaText.fontFamily)),
           Text('سُورَةُ $surahName', style: s),
         ],
       ),

@@ -58,7 +58,7 @@ class _SimilarBodyState extends ConsumerState<_SimilarBody> {
 
   int get _ayahId => widget.surah.id * 1000 + widget.ayahNumber;
 
-  static TextStyle get _quran => TextStyle(fontFamily: 'AmiriQuran', fontSize: 23, height: 2.0, color: MushafPalette.ink);
+  static TextStyle get _quran => TextStyle(fontFamily: 'UthmanicHafs', fontSize: 23, height: 2.0, color: MushafPalette.ink);
 
   @override
   Widget build(BuildContext context) {

@@ -15,6 +15,8 @@ _EVENT = {"nasal_plain": (-2.5, 2.0), "ghunna_ikhfa": (-16.0, 1.0), "iqlab_shafa
 def legacy_q8():
     old_tau = {k: list(S.DEFAULT_CALIBRATION["tau"][k]) for k in _TAU}
     old_ev = dict(S.EVENT_TAU)
+    old_pg = S.TK_PARTNER_GOP
+    S.TK_PARTNER_GOP = -1e9            # the partner rule (0.9.10) is calibrated on the shipped tajweed-v2 student, not on this old model
     for k, v in _TAU.items(): S.DEFAULT_CALIBRATION["tau"][k] = list(v)
     S.EVENT_TAU.clear(); S.EVENT_TAU.update(_EVENT)
     try:
@@ -22,3 +24,4 @@ def legacy_q8():
     finally:
         for k, v in old_tau.items(): S.DEFAULT_CALIBRATION["tau"][k] = v
         S.EVENT_TAU.clear(); S.EVENT_TAU.update(old_ev)
+        S.TK_PARTNER_GOP = old_pg

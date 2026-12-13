@@ -320,7 +320,7 @@ class _MushafPageViewState extends ConsumerState<_MushafPageView> {
           }
         },
         wordBuilder: (BuildContext context, int ayahId, int index, String text, double fontSize) {
-          return Text(text, softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: fontSize, height: 1.5, color: MushafPalette.ink));
+          return Text(text, softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'UthmanicHafs', fontSize: fontSize, height: 1.5, color: MushafPalette.ink));
         },
         markerBuilder: (BuildContext context, int ayahId, double size) => MushafAyahMedallion(number: ayahId % 1000, size: size, marked: widget.markId == ayahId),
     );

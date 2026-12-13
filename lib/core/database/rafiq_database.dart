@@ -351,13 +351,19 @@ ORDER BY w.ayah_id ASC, w.position ASC
       unawaited(_persistWords(db, built));
     }
     openStage = 'تجميع الآيات';
+    // what is drawn: the Madinah mushaf's own text (MadinaText), by position - also for word rows cached in the database by an older version
+    final Map<int, List<String>> shown = <int, List<String>>{
+      for (final Map<String, Object?> row in ayahRows) (row['id']! as int): splitAyahWordsForDisplay(row['text']! as String),
+    };
     final Map<int, List<AyahWord>> byAyah = <int, List<AyahWord>>{};
     for (final Map<String, Object?> row in source) {
       final int ayahId = row['ayah_id'] as int;
+      final int position = row['position'] as int;
+      final List<String>? shownWords = shown[ayahId];
       byAyah.putIfAbsent(ayahId, () => <AyahWord>[]).add(
             AyahWord(
-              position: row['position'] as int,
-              text: row['text'] as String,
+              position: position,
+              text: (shownWords != null && position < shownWords.length) ? shownWords[position] : row['text'] as String,
               phonemes: row['phonemes'] as String,
               rules: parseRuleCodes(row['rules'] as String),
             ),

@@ -192,7 +192,7 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: MushafPalette.goldDark.withValues(alpha: 0.55)),
       ),
-      child: Text(ayah.text, textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: 25, height: 2.0, color: MushafPalette.ink)),
+      child: Text(ayahDisplayText(ayah.text), textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'UthmanicHafs', fontSize: 25, height: 2.0, color: MushafPalette.ink)),
     );
   }
 

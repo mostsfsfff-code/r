@@ -1,7 +1,7 @@
 name: rafiq_app
 description: تطبيق رَفِيق للقرآن الكريم والحفظ والمراجعة
 publish_to: 'none'
-version: 0.9.9+45
+version: 0.9.11+47
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
@@ -44,6 +44,7 @@ flutter:
     - assets/images/
     - assets/qps_reference.bin
     - assets/quran_text.json
+    - assets/madina_text.json
     - assets/mushaf_pages.json
     - assets/mutashabihat.json
     - assets/mushaf_lines.json
@@ -69,3 +70,6 @@ flutter:
     - family: AmiriQuran
       fonts:
         - asset: assets/fonts/AmiriQuran-Regular.ttf
+    - family: UthmanicHafs
+      fonts:
+        - asset: assets/fonts/UthmanicHafs-v3.0.ttf

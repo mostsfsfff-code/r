@@ -147,7 +147,7 @@ class WordChip extends StatelessWidget {
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
               style: TextStyle(
-                fontFamily: 'AmiriQuran',
+                fontFamily: 'UthmanicHafs',
                 fontSize: fontSize ?? (paper ? 29 : (hidden ? 30 : 33)),
                 height: fontSize != null ? 1.5 : (paper ? 2.0 : 1.95),
                 color: color,

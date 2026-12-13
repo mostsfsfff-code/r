@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Width, in em of AmiriQuran, of every printed line of the 604 mushaf pages (what `MushafPageLayout` measures with TextPainter), to choose and to check
+"""Width, in em of the Madinah-mushaf font (KFGQPC UthmanicHafs v3.0, drawing the DISPLAY text of assets/madina_text.json), of every printed line of the 604 mushaf pages (what `MushafPageLayout` measures with TextPainter), to choose and to check
 `_pageEm` in lib/features/mushaf/mushaf_page_layout.dart.  Needs Pillow with raqm (Arabic shaping).
 
   python3 tools/mushaf_line_widths.py            # prints the distribution and the size every page would get
@@ -14,7 +14,7 @@ _BASES = {chr(c) for c in range(0x0621, 0x064B)} | {chr(0x0671)}
 
 
 def _font():
-    return ImageFont.truetype(os.path.join(ROOT, "assets/fonts/AmiriQuran-Regular.ttf"), 100, layout_engine=ImageFont.Layout.RAQM)
+    return ImageFont.truetype(os.path.join(ROOT, "assets/fonts/UthmanicHafs-v3.0.ttf"), 100, layout_engine=ImageFont.Layout.RAQM)
 
 
 def split_words(text):
@@ -40,12 +40,17 @@ def page_line_ems():
         return cache[t]
 
     quran = json.load(open(os.path.join(ROOT, "assets/quran_text.json"), encoding="utf-8"))["surahs"]
+    madina = json.load(open(os.path.join(ROOT, "assets/madina_text.json"), encoding="utf-8"))["ayahs"]
+    first = {}
+    k = 0
+    for s_ in quran:
+        first[s_["id"]] = k
+        k += len(s_["ayahs"])
     pages = json.load(open(os.path.join(ROOT, "assets/mushaf_lines.json"), encoding="utf-8"))["pages"]
 
     def words(aid):
         s, a = divmod(aid, 1000)
-        ay = quran[s - 1]["ayahs"][a - 1]
-        return split_words(ay if isinstance(ay, str) else ay["text"])
+        return madina[first[s] + a - 1]          # the words the screens draw (display text), same count as splitAyahWords of the Tanzil text
 
     out = []
     for page in pages:

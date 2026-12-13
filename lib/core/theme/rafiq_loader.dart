@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'app_motion.dart';
 import 'mushaf_palette.dart';
+import '../data/madina_text.dart';
 
 /// A line shown under the loader: a hadith, an ayah, or a word of encouragement, with where it comes from.
 class LoaderQuote {
@@ -123,10 +124,10 @@ class _QuoteView extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           Text(
-            quote.quranic ? '﴿ ${quote.text} ﴾' : quote.text,
+            quote.quranic ? '﴿ ${MadinaText.text(quote.text) ?? quote.text} ﴾' : quote.text,
             textAlign: TextAlign.center,
             textDirection: TextDirection.rtl,
-            style: TextStyle(fontFamily: quote.quranic ? 'AmiriQuran' : 'Amiri', fontSize: 14.5, height: 1.9, color: MushafPalette.ink.withValues(alpha: 0.82)),
+            style: TextStyle(fontFamily: quote.quranic ? (MadinaText.text(quote.text) != null ? MadinaText.fontFamily : 'AmiriQuran') : 'Amiri', fontSize: 14.5, height: 1.9, color: MushafPalette.ink.withValues(alpha: 0.82)),
           ),
           const SizedBox(height: 5),
           Text(quote.source, textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Tajawal', fontSize: 11.5, color: MushafPalette.goldDark.withValues(alpha: 0.95))),

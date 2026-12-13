@@ -13,6 +13,7 @@ class LicensesScreen extends StatelessWidget {
   static const String tanzilNoticeAsset = 'assets/licenses/Tanzil-NOTICE.txt';
   static const String amiriLicenseAsset = 'assets/licenses/Amiri-OFL.txt';
   static const String tajawalLicenseAsset = 'assets/licenses/Tajawal-OFL.txt';
+  static const String kfgqpcLicenseAsset = 'assets/licenses/KFGQPC-UthmanicHafs-LICENSE.txt';
 
   @override
   Widget build(BuildContext context) {
@@ -34,8 +35,16 @@ class LicensesScreen extends StatelessWidget {
             SizedBox(height: 26),
             _Heading('الخطوط'),
             _FontCard(
+              name: 'KFGQPC Uthmanic Script HAFS (3.0)',
+              role: 'خط نص المصحف ونصّه المطبوع (مصحف المدينة)',
+              copyright: 'Copyright (c) 2010 King Fahd Glorious Quran Printing Complex (KFGQPC), Al-Madinah Al-Munawwarah.',
+              asset: kfgqpcLicenseAsset,
+              titleForFullText: 'رخصة مجمع الملك فهد الكاملة',
+            ),
+            SizedBox(height: 12),
+            _FontCard(
               name: 'Amiri · Amiri Quran',
-              role: 'خط نص المصحف والعناوين',
+              role: 'خط العناوين ورموز الأصوات',
               copyright: 'Copyright 2010-2022 The Amiri Project Authors (https://github.com/aliftype/amiri).',
               asset: amiriLicenseAsset,
               titleForFullText: 'ترخيص Amiri الكامل',

@@ -100,6 +100,25 @@ class SixRecords(unittest.TestCase):
         r = self.judge("S002A006W03_missed", (2, 6), "r1211")
         self.assertEqual(self.errors(r, 2), [])
 
+    # ---- 2026-12-12: the owner's «الحرف الأقل ثقة هو المطلوب رصده» ------------------------------------------------------------------------
+    def test_1212_the_least_confident_letter_against_its_partner_is_flagged(self):
+        r = self.judge("S001A006W03_missed", (1, 6), "r1212")     # «المستقيم» (the 5th take): sin 7.1 against «ص» (the other consonants 10..99); the tafkheem head says light 0.85
+        self.assertIn(("س", "RM"), self.errors(r, 2))
+        self.assertEqual(r["words"][2]["tier"], "error")
+
+    def test_the_partner_rule_needs_only_the_phoneme_head(self):
+        toks = [{"class": "consonant", "gop": 6.0, "alt": "ص", "tier": "ok"}]
+        S._partner_confusion(toks, [S.CID["س"]], [[30, 31]], [0])
+        self.assertEqual(toks[0]["tier"], "error")
+        self.assertEqual(toks[0]["event"]["alt"], "RM")
+        for gop, alt, sym in ((8.0, "ص", "س"), (6.0, "ث", "س"), (6.0, "ق", "ك"), (-3.0, "ك", "ق")):        # above the bar / not the partner / ك ق are not in the rule
+            t = [{"class": "consonant", "gop": gop, "alt": alt, "tier": "ok"}]
+            S._partner_confusion(t, [S.CID[sym]], [[30, 31]], [0])
+            self.assertEqual(t[0]["tier"], "ok", (gop, alt, sym))
+        t = [{"class": "consonant", "gop": 1.0, "alt": "س", "tier": "ok"}]
+        S._partner_confusion(t, [S.CID["ص"]], [[3, 4]], [0])                                                # inside the first 0.24 s: no verdict
+        self.assertEqual(t[0]["tier"], "ok")
+
     def test_the_old_sirat_take_is_a_documented_limit(self):
         # the owner's older «صِرَٰطَ» (note: رققت الصاد): the phoneme head hears ص and ط, the tafkheem head says HEAVY for the sad (M 0.95), ra and alif.
         # Every piece of evidence the model has says the take is heavy, so no verdict is possible without accusing against the model.
