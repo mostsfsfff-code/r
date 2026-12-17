@@ -119,6 +119,23 @@ class SixRecords(unittest.TestCase):
         S._partner_confusion(t, [S.CID["ص"]], [[3, 4]], [0])                                                # inside the first 0.24 s: no verdict
         self.assertEqual(t[0]["tier"], "ok")
 
+    # ---- 0.9.12: a letter heard AS its neighbour ------------------------------------------------------------------------------------
+    def test_1213_a_dhal_heard_as_tha_is_an_error(self):
+        r = self.judge("S002A051W07_missed", (2, 51), "r1213")     # «ٱتَّخَذْتُمُ»: free decode «sub ث» (the app measured gop 2.1, this machine 6.2) was resolved to ok
+        self.assertEqual(r["words"][6]["tier"], "error")
+        self.assertEqual([t["sym"] for t in r["words"][6]["tokens"] if t["tier"] == "error"], ["ذ"])
+
+    def test_the_letter_confusion_rule(self):
+        mk = lambda free, dec, gop, tier="ok": [{"class": "consonant", "free": free, "decoded": dec, "gop": gop, "tier": tier}]
+        for sym, heard, gop, want in (("ذ", "ث", 2.1, "error"), ("ذ", "ز", None, "error"), ("ث", "ذ", 9.0, "error"), ("ذ", "ث", 12.0, "ok"),
+                                      ("ذ", "ل", 1.0, "ok"), ("س", "ش", -3.0, "ok"), ("ت", "د", 3.3, "ok")):
+            t = mk("sub", heard, gop)
+            S._letter_confusion(t, [S.CID[sym]])
+            self.assertEqual(t[0]["tier"], want, (sym, heard, gop))
+        t = mk("match", "ذ", 1.0)
+        S._letter_confusion(t, [S.CID["ذ"]])
+        self.assertEqual(t[0]["tier"], "ok")
+
     def test_the_old_sirat_take_is_a_documented_limit(self):
         # the owner's older «صِرَٰطَ» (note: رققت الصاد): the phoneme head hears ص and ط, the tafkheem head says HEAVY for the sad (M 0.95), ra and alif.
         # Every piece of evidence the model has says the take is heavy, so no verdict is possible without accusing against the model.

@@ -4,10 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/dark_mode.dart';
 import 'features/welcome/welcome_screen.dart';
+import 'core/data/madina_text.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppDarkMode.load(); // the app opens in the mode it was left in
+  await MadinaText.ensureLoaded(); // the Quran is drawn from this text (before any screen: an installed app never reloads its seeds)
   runApp(const ProviderScope(child: RafiqApp()));
 }
 

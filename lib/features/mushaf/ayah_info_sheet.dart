@@ -15,6 +15,7 @@ import '../../core/theme/mushaf_ornaments.dart';
 import '../../core/theme/mushaf_palette.dart';
 import 'mutashabihat_sheet.dart';
 import '../../core/theme/rafiq_loader.dart';
+import '../../core/data/madina_text.dart';
 
 /// A button at the foot of the ayah sheet.
 class AyahInfoAction {
@@ -192,7 +193,7 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: MushafPalette.goldDark.withValues(alpha: 0.55)),
       ),
-      child: Text(ayahDisplayText(ayah.text), textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'UthmanicHafs', fontSize: 25, height: 2.0, color: MushafPalette.ink)),
+      child: Text(ayahDisplayText(ayah.text), textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight, fontSize: 25, height: 2.0, color: MushafPalette.ink)),
     );
   }
 

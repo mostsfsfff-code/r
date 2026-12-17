@@ -71,7 +71,8 @@ class WiringRules(unittest.TestCase):
         self.assertIn("c.jumpToAyah(ai)", s)
 
     def test_screens_and_icons(self):
-        self.assertIn("سجل أخطائي", read("lib/features/mushaf/surah_index_screen.dart"))
+        self.assertIn("سجل أخطائي", read("lib/features/mushaf/home_header.dart"))
+        self.assertIn("onMistakes: () => openMistakeLog(context),", read("lib/features/mushaf/surah_index_screen.dart"))
         self.assertIn("openMistakeLog", read("lib/features/memorize_engine/recitation_screen.dart"))
         log = read("lib/features/mistakes/mistake_log_screen.dart")
         for needle in ("_PageLine", "_SurahBand", "SurahScreen(initialPage", "pages?.pageOf("):

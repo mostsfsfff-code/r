@@ -73,6 +73,16 @@ def page_line_ems():
     return out
 
 
+SQUEEZE = 1.08          # _maxPrintedSqueeze in lib/features/mushaf/mushaf_page_layout.dart
+
+
+def page_em():
+    """The em width the page size is fitted to (0.9.12): wide enough that 99% of the printed lines fit within the squeeze, so a page shows its 15 printed lines at the default size."""
+    import math
+    lines = sorted(e for p in page_line_ems() for e in p)
+    return math.ceil(lines[min(len(lines) - 1, int(.99 * len(lines)))] / SQUEEZE * 10) / 10
+
+
 def old_page_em(ems):
     """The width the PREVIOUS per-page rule fitted the page to: the widest line, capped at 1.06 x the median line."""
     s = sorted(ems)
@@ -90,4 +100,5 @@ if __name__ == "__main__":
     print(f"{n} printed text lines; width in em: p1 {pc(.01):.1f}  p5 {pc(.05):.1f}  median {pc(.5):.1f}  p95 {pc(.95):.1f}  p99 {pc(.99):.1f}")
     fit = [(380 - 1) / old_page_em(e) for e in P]
     print(f"the old per-page size at 392 dp: {min(fit):.1f} .. {max(fit):.1f} dp (page 109: {fit[108]:.1f}, 110: {fit[109]:.1f}, 111: {fit[110]:.1f})")
-    print(f"page 109 was fitted to {old_page_em(P[108]):.2f} em  ->  _pageEm = that, so every page gets page 109's size")
+    print(f"page 109 was fitted to {old_page_em(P[108]):.2f} em  (the 0.9.11 first cut: with it 68% of the printed lines were wider than the page and the owner had to set the text to 70%)")
+    print(f"_pageEm = {page_em():.1f}: the printed line the page is fitted to is the 99th percentile / the squeeze, so 99% of the Madinah mushaf's lines stay as printed (15 per page)")

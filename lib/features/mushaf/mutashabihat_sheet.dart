@@ -11,6 +11,7 @@ import '../../core/theme/dark_mode.dart';
 import '../../core/theme/mushaf_ornaments.dart';
 import '../../core/theme/mushaf_palette.dart';
 import '../../core/theme/rafiq_loader.dart';
+import '../../core/data/madina_text.dart';
 
 /// Opens the sheet of the ayat whose wording is the same as, or close to, an ayah: first the exact repeats (just where they
 /// are), then the near ones, each with its text and the words that DIFFER marked. [onGoToAyah] (when given) adds a button that
@@ -58,7 +59,7 @@ class _SimilarBodyState extends ConsumerState<_SimilarBody> {
 
   int get _ayahId => widget.surah.id * 1000 + widget.ayahNumber;
 
-  static TextStyle get _quran => TextStyle(fontFamily: 'UthmanicHafs', fontSize: 23, height: 2.0, color: MushafPalette.ink);
+  static TextStyle get _quran => TextStyle(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight, fontSize: 23, height: 2.0, color: MushafPalette.ink);
 
   @override
   Widget build(BuildContext context) {

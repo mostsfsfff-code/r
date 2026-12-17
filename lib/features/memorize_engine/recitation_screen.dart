@@ -32,6 +32,7 @@ import '../mushaf/page_prefetch.dart';
 import '../mushaf/mushaf_reader_frame.dart';
 import '../mistakes/mistakes_here.dart';
 import '../../core/theme/rafiq_loader.dart';
+import '../../core/data/madina_text.dart';
 
 /// Shared screen for the two modes:
 ///  - [EvaluationMode.recite]: live recitation and correction;
@@ -400,7 +401,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
           onAyahLongPress: (int id) => _showAyahInfo(c, id),
           wordBuilder: (BuildContext context, int ayahId, int i, String text, double fontSize) {
             if (ayahId ~/ 1000 != widget.surah.id) {
-              return Text(text, softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'UthmanicHafs', fontSize: fontSize, height: 1.5, color: MushafPalette.mutedInk));
+              return Text(text, softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight, fontSize: fontSize, height: 1.5, color: MushafPalette.mutedInk));
             }
             final int ai = ayahId % 1000 - 1;
             final AyahProgress p = c.progressFor(ai);

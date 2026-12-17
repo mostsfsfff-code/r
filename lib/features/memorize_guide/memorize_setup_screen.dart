@@ -286,20 +286,24 @@ class _MemorizeSetupScreenState extends ConsumerState<MemorizeSetupScreen> {
             style: TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, height: 1.7, color: MushafPalette.mutedInk),
           ),
         ),
-        InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: _starting ? null : () => _start(s),
-          child: Ink(
-            padding: const EdgeInsets.symmetric(vertical: 15),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: <Color>[MushafPalette.goldLight, MushafPalette.gold]),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: MushafPalette.goldDark),
-            ),
-            child: Center(
-              child: _starting
-                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4))
-                  : const Text('ابدأ الحفظ', style: TextStyle(fontFamily: 'Tajawal', fontSize: 18, fontWeight: FontWeight.w800, color: MushafPalette.greenDeep)),
+        PressScale(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _starting ? null : () => _start(s),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(colors: <Color>[MushafPalette.goldLight, MushafPalette.gold]),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: MushafPalette.goldDark),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 15),
+                child: Center(
+                  child: _starting
+                      ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4))
+                      : const Text('ابدأ الحفظ', style: TextStyle(fontFamily: 'Tajawal', fontSize: 18, fontWeight: FontWeight.w800, color: MushafPalette.greenDeep)),
+                ),
+              ),
             ),
           ),
         ),

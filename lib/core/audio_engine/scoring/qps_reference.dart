@@ -49,6 +49,7 @@ class QpsReference {
           wasl: w['wasl']! as String,
           intervals: intervals,
           tafkheem: labels,
+          stop: w['stop'] as String?,
         ));
       }
       map[s * 1000 + n] = QpsAyah(surah: s, ayah: n, text: a['text']! as String, words: words);

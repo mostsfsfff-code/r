@@ -138,7 +138,7 @@ class _WordSheetState extends State<_WordSheet> {
   Widget _header(WordSnapshot s, Color sc) {
     return Column(
       children: <Widget>[
-        Text(MadinaText.word(s.wordText), textDirection: TextDirection.rtl, textAlign: TextAlign.center, style: TextStyle(fontFamily: MadinaText.fontFamily, fontSize: 40, height: 1.7, color: MushafPalette.ink)),
+        Text(MadinaText.word(s.wordText), textDirection: TextDirection.rtl, textAlign: TextAlign.center, style: TextStyle(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight, fontSize: 40, height: 1.7, color: MushafPalette.ink)),
         Text('سورة ${s.surahName} • الآية ${toArabicDigits(s.ayahNumber)} • الكلمة ${toArabicDigits(s.wordIndex + 1)} من ${toArabicDigits(s.wordCount)}', style: TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, color: MushafPalette.mutedInk)),
         const SizedBox(height: 8),
         Container(

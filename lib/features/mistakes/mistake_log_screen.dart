@@ -297,7 +297,7 @@ class MistakeTile extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   decoration: tajweed ? BoxDecoration(color: MushafPalette.tajweedShade.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(6)) : null,
-                  child: Text(MadinaText.word(entry.wordText), style: TextStyle(fontFamily: MadinaText.fontFamily, fontSize: 27, height: 1.7, color: tajweed ? MushafPalette.ink : MushafPalette.wrong)),
+                  child: Text(MadinaText.word(entry.wordText), style: TextStyle(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight, fontSize: 27, height: 1.7, color: tajweed ? MushafPalette.ink : MushafPalette.wrong)),
                 ),
                 const SizedBox(width: 12),
                 Expanded(

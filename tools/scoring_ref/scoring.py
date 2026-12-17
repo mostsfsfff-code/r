@@ -1074,6 +1074,86 @@ def _partner_confusion(toks, exp, spans, wmap):
         _raise(t, "error")
 
 
+# 0.9.12 — a letter the phoneme head HEARS AS its voicing / emphasis neighbour (ذ heard as ث, ث / ز heard as ذ): the head's own free decode, as the ear takes it.
+# (2:51 «ٱتَّخَذْتُمُ»: dhal read as tha - free decode «sub ث», gop 2.1 - was resolved to ok with the other doubts.)  On the 20 expert clips (40 runs) not one such substitution occurs.
+TK_LETTER_CONFUSION = {"ذ": "ثز", "ث": "ذ", "ز": "ذ"}
+TK_LETTER_CONFUSION_GOP = 10.0
+
+
+def _letter_confusion(toks, exp):
+    for p, t in enumerate(toks):
+        if t["class"] != "consonant" or t.get("free") != "sub" or t["tier"] not in ("ok", "doubt"):
+            continue
+        heard = t.get("decoded")
+        if heard is None or heard not in TK_LETTER_CONFUSION.get(VOCAB[exp[p]], ""):
+            continue
+        if t.get("gop") is not None and t["gop"] > TK_LETTER_CONFUSION_GOP:
+            continue
+        _raise(t, "error")
+
+
+# 0.9.13 — a PAUSE between two words is a STOP (waqf) on the first one, and a stop has its own rules: no final vowel, qalqala, tanween alif, ta marbuta as ha ...
+# (2:49 «ٱلْعَذَابِ»: the reader stopped on the baa and did not echo it; the judge expected the connected form «ـبِ» and forgave the missing kasra, so the missing qalqala was never looked for.)
+# The pause is read from the forced alignment itself: the gap between the last sound of word k and the first of word k+1.  On the owner's 2:49 recording the pause is 27 frames (1.08 s) and every
+# other word gap is <= 6 frames (0.24 s).  The word is then judged in its STOP form (`stop` in the reference: the connected form with only its tail replaced, see scripts/add_stop_forms.py).
+PAUSE_FRAMES = 15            # 0.6 s at 25 fps
+
+
+def stop_form(word: dict) -> str:
+    return word.get("stop") or word["wasl"]
+
+
+def pause_stops(words, wmap, spans) -> list[int]:
+    first, last = {}, {}
+    for p, w in enumerate(wmap):
+        first.setdefault(w, p)
+        last[w] = p
+    out = []
+    for k in range(len(words) - 1):
+        if k in last and k + 1 in first and spans[first[k + 1]][0] - spans[last[k]][1] >= PAUSE_FRAMES:
+            out.append(k)
+    return out
+
+
+def stop_keep(word: dict) -> int:
+    """How many leading characters the stop form shares with the connected form (the rest is the TAIL the stop replaces)."""
+    sf, wl = stop_form(word), word["wasl"]
+    k = 0
+    while k < min(len(sf), len(wl)) and sf[k] == wl[k]:
+        k += 1
+    return k
+
+
+def stopped_words(words, wmap, spans, align) -> list[int]:
+    """The words the reciter STOPPED on: a pause of PAUSE_FRAMES after the word AND the FIRST sound of the tail of its connected form (the connecting vowel) was not pronounced (the free decode
+    lost or changed it).  A reciter who pauses but goes on pronouncing the connecting vowel (a breath, a sakta: Husary on 111:1 «لَهَبٍ وَتَبَّ» says «بِو» and then waits) is still judged in the connected form:
+    the stop form fits such a reading worse by +6 .. +45 nats, so the pause alone is not enough, and neither is a lost second sound of the tail (that wrongly stopped him)."""
+    idx = {}
+    for p, w in enumerate(wmap):
+        idx.setdefault(w, []).append(p)
+    out = []
+    for k in pause_stops(words, wmap, spans):
+        keep = stop_keep(words[k])
+        tail = idx[k][keep:]
+        if stop_form(words[k]) != words[k]["wasl"] and tail and align[tail[0]][0] != "match":
+            out.append(k)
+    return out
+
+
+def apply_stops(words, stops):
+    out = list(words)
+    for k in stops:
+        sf = stop_form(words[k])
+        if sf != words[k]["wasl"]:
+            keep = stop_keep(words[k])
+            w = dict(words[k])
+            w["wasl"] = sf
+            w["intervals"] = [iv for iv in (words[k].get("intervals") or []) if iv[0] < keep]
+            w["stopped"] = True
+            out[k] = w
+    return out
+
+
 def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, rate_sps: float | None = None, lp50: np.ndarray | None = None,
                 ayah_end: bool = True, continues: bool = False, tajweed: bool = True, decisive: bool = False, tempo: float = 1.0,
                 tk50: np.ndarray | None = None, tk_lp50: np.ndarray | None = None):
@@ -1104,6 +1184,16 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
                 tk50 = tk50[:2 * cut]
             if tk_lp50 is not None:
                 tk_lp50 = tk_lp50[:2 * cut]
+    if tajweed and len(words) > 1:
+        sp0 = viterbi_spans(lp_c, exp)
+        stops = []
+        if sp0:
+            dec0, _ds0 = greedy_decode(lp_c)
+            al0, _ins0 = edit_align(exp, dec0)
+            stops = stopped_words(words, wmap, sp0, al0)
+        if stops:
+            words = apply_stops(words, stops)
+            exp, wmap, ivs = build_expected(words)
     dec, dspans = greedy_decode(lp_c)
     spans = viterbi_spans(lp_c, exp)
     if spans is None:
@@ -1162,6 +1252,7 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
         _repeated_words(exp, wmap, rep_dec, edit_align(exp, rep_dec)[1], toks)
     if tajweed:
         _partner_confusion(toks, exp, spans, wmap)
+        _letter_confusion(toks, exp)
     if tk50 is not None:
         _tafkheem_notes(toks, exp, spans, wmap, words, tk50, tk_lp50 if tk_lp50 is not None else lp50)
     if decisive: resolve_doubts(toks)

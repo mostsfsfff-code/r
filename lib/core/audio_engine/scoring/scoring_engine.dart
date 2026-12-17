@@ -104,7 +104,10 @@ int crc32(String text) {
 }
 
 class ExpectedWord {
-  const ExpectedWord({required this.uthmani, required this.wasl, required this.intervals, this.tafkheem});
+  const ExpectedWord({required this.uthmani, required this.wasl, required this.intervals, this.tafkheem, this.stop});
+
+  /// The word's STOP form (the connected form with only its tail replaced by the stop treatment; null = same as [wasl]); used when the reciter pauses on the word.
+  final String? stop;
 
   /// Null when the labels are missing; they are used only if [wasl] is exactly the string they were made for (see [tafkheemUsable]).
   final TafkheemLabels? tafkheem;
@@ -603,6 +606,28 @@ void _partnerConfusion(List<int> exp, List<List<int>> spans, List<int> wmap, Lis
   }
 }
 
+// 0.9.12 — a letter the phoneme head HEARS AS its voicing / emphasis neighbour (mirror of _letter_confusion in scoring.py): ذ heard as ث, ث / ز heard as ذ.
+const Map<String, String> _tkLetterConfusion = <String, String>{'ذ': 'ثز', 'ث': 'ذ', 'ز': 'ذ'};
+const double _tkLetterConfusionGop = 10.0;
+
+void _letterConfusion(List<int> exp, List<TokenEvidence> toks) {
+  for (int p = 0; p < toks.length; p++) {
+    final TokenEvidence t = toks[p];
+    if (t.cls != 'consonant' || t.free != 'sub' || (t.tier != Tier.ok && t.tier != Tier.doubt)) {
+      continue;
+    }
+    final String? heard = t.decoded;
+    if (heard == null || !(_tkLetterConfusion[kQpsVocab[exp[p]]] ?? '').contains(heard)) {
+      continue;
+    }
+    final double? gop = t.gop;
+    if (gop != null && gop > _tkLetterConfusionGop) {
+      continue;
+    }
+    _raise(t, Tier.error);
+  }
+}
+
 /// [tk] = log-probs [tkFrames, 4] of the tafkheem head at 50 fps (lead dropped: the time axis of lp50).
 void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<ExpectedWord> words, Float64List tk, int tkFrames, List<TokenEvidence> toks,
     Float64List? lp50, int frames50) {
@@ -888,6 +913,79 @@ int _ayahTailCut(Float64List lpC, int frames, List<int> exp) {
   return frames - (end + 1) >= _tailMinTrim ? end + 1 : frames;
 }
 
+void _buildExpected(List<ExpectedWord> words, List<int> exp, List<int> wmap, Map<int, List<int>> ivs) {
+  for (int i = 0; i < words.length; i++) {
+    final int base = exp.length;
+    final List<int> posMap = <int>[]; // char position inside wasl -> token offset (letter names are separated by spaces)
+    for (final int cp in words[i].wasl.runes) {
+      posMap.add(exp.length - base);
+      if (cp == 0x20) {
+        continue; // 2:1, 3:1, 19:1, 20:1, 26:1, 36:1, 40:1 ...: a separator, not a sound
+      }
+      final int id = kQpsVocab.indexOf(String.fromCharCode(cp));
+      if (id < 0) {
+        throw StateError('Symbol U+${cp.toRadixString(16)} is not in the QPS alphabet.');
+      }
+      exp.add(id);
+      wmap.add(i);
+    }
+    for (final List<int> iv in words[i].intervals) {
+      ivs[base + posMap[iv[0]]] = <int>[iv[1], iv[2]];
+    }
+  }
+}
+
+// 0.9.13 — a PAUSE between two words is a STOP on the first one (mirror of pause_stops / stopped_words / apply_stops in scoring.py). The pause is read from the forced alignment
+// (the gap between the last sound of word k and the first of word k+1: 27 frames on the owner's 2:49 recording, every other gap <= 6); the word is judged in its STOP form when the FIRST sound of the
+// tail of its connected form (the connecting vowel) was not pronounced. A reciter who pauses but goes on pronouncing it (a breath) keeps the connected form.
+const int _pauseFrames = 15; // 0.6 s at 25 fps
+
+int _stopKeep(ExpectedWord w) {
+  final List<int> sf = (w.stop ?? w.wasl).runes.toList();
+  final List<int> wl = w.wasl.runes.toList();
+  int k = 0;
+  while (k < math.min(sf.length, wl.length) && sf[k] == wl[k]) {
+    k++;
+  }
+  return k;
+}
+
+List<int> _stoppedWords(List<ExpectedWord> words, List<int> wmap, List<List<int>> spans, EditAlignment align) {
+  final Map<int, List<int>> idx = <int, List<int>>{};
+  for (int p = 0; p < wmap.length; p++) {
+    idx.putIfAbsent(wmap[p], () => <int>[]).add(p);
+  }
+  final List<int> out = <int>[];
+  for (int k = 0; k < words.length - 1; k++) {
+    final List<int>? cur = idx[k];
+    final List<int>? next = idx[k + 1];
+    if (cur == null || next == null || spans[next.first][0] - spans[cur.last][1] < _pauseFrames) {
+      continue;
+    }
+    final String sf = words[k].stop ?? words[k].wasl;
+    final int keep = _stopKeep(words[k]);
+    if (sf != words[k].wasl && keep < cur.length && align.status[cur[keep]] != 'match') {
+      out.add(k);
+    }
+  }
+  return out;
+}
+
+List<ExpectedWord> _applyStops(List<ExpectedWord> words, List<int> stops) {
+  final List<ExpectedWord> out = List<ExpectedWord>.of(words);
+  for (final int k in stops) {
+    final ExpectedWord w = words[k];
+    final int keep = _stopKeep(w);
+    out[k] = ExpectedWord(
+      uthmani: w.uthmani,
+      wasl: w.stop ?? w.wasl,
+      intervals: <List<int>>[for (final List<int> iv in w.intervals) if (iv[0] < keep) iv],
+      tafkheem: w.tafkheem, // unusable by itself: its crc is of the connected form
+    );
+  }
+  return out;
+}
+
 AyahJudgement judgeAyah(
   Float64List logits,
   int frames,
@@ -919,25 +1017,7 @@ AyahJudgement judgeAyah(
   final List<int> exp = <int>[];
   final List<int> wmap = <int>[];
   final Map<int, List<int>> ivs = <int, List<int>>{};
-  for (int i = 0; i < words.length; i++) {
-    final int base = exp.length;
-    final List<int> posMap = <int>[]; // char position inside wasl -> token offset (letter names are separated by spaces)
-    for (final int cp in words[i].wasl.runes) {
-      posMap.add(exp.length - base);
-      if (cp == 0x20) {
-        continue; // 2:1, 3:1, 19:1, 20:1, 26:1, 36:1, 40:1 ...: a separator, not a sound
-      }
-      final int id = kQpsVocab.indexOf(String.fromCharCode(cp));
-      if (id < 0) {
-        throw StateError('Symbol U+${cp.toRadixString(16)} is not in the QPS alphabet.');
-      }
-      exp.add(id);
-      wmap.add(i);
-    }
-    for (final List<int> iv in words[i].intervals) {
-      ivs[base + posMap[iv[0]]] = <int>[iv[1], iv[2]];
-    }
-  }
+  _buildExpected(words, exp, wmap, ivs);
 
   final int framesFull = frames;
   if (ayahEnd) {
@@ -947,6 +1027,19 @@ AyahJudgement judgeAyah(
       frames = cut;
       frames50 = math.min(frames50, 2 * cut);
       tkFrames = math.min(tkFrames, 2 * cut);
+    }
+  }
+  if (tajweed && words.length > 1) {
+    final List<List<int>>? sp0 = viterbiSpans(lpC, v, frames, exp);
+    if (sp0 != null) {
+      final List<int> stops = _stoppedWords(words, wmap, sp0, editAlign(exp, greedyDecode(lpC, v, frames).tokens));
+      if (stops.isNotEmpty) {
+        words = _applyStops(words, stops);
+        exp.clear();
+        wmap.clear();
+        ivs.clear();
+        _buildExpected(words, exp, wmap, ivs);
+      }
     }
   }
   final ({List<int> tokens, List<List<int>> spans}) dec = greedyDecode(lpC, v, frames);
@@ -1055,6 +1148,7 @@ AyahJudgement judgeAyah(
   _repeatedWords(exp, wmap, framesFull == frames ? dec.tokens : greedyDecode(lpC, v, framesFull).tokens, toks);
   if (tajweed) {
     _partnerConfusion(exp, spans, wmap, toks);
+    _letterConfusion(exp, toks);
   }
   if (tk50 != null && tkFrames > 0) {
     // tkLp50 = the phoneme stream of the SAME pass as tk50 (the full-context pass); without it the committed chunks' stream is used

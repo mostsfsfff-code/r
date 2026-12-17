@@ -24,7 +24,9 @@ class Uniform(unittest.TestCase):
         self.assertIn("const double _maxPrintedSqueeze = 1.08;", LAYOUT)
         self.assertIn("if (widest * font > width * _maxPrintedSqueeze) {\n            reflow = true;", LAYOUT)
 
-    def test_page_em_is_the_width_page_109_was_fitted_to(self):
+    def test_page_em_keeps_99_percent_of_the_printed_lines_as_printed(self):
+        # 0.9.12: it used to be the width page 109 was fitted to (13.76 em in AmiriQuran); in the Madinah font 68% of the printed lines were wider than the page at that size and the
+        # owner had to set the text to 70%.  Now: the 99th percentile of the printed lines / the squeeze (tools/mushaf_line_widths.page_em).
         try:
             import mushaf_line_widths as M
             from PIL import features
@@ -34,8 +36,7 @@ class Uniform(unittest.TestCase):
             self.skipTest("Pillow missing")
         P = M.page_line_ems()
         self.assertEqual(len(P), 604)
-        ref = M.old_page_em(P[108])
-        self.assertLess(abs(ref - page_em_constant()) / ref, 0.03, (ref, page_em_constant()))
+        self.assertEqual(M.page_em(), page_em_constant())
 
     def test_the_measured_spread_that_makes_a_per_page_size_unavoidable_to_notice(self):
         try:

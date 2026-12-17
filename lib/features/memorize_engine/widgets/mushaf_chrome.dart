@@ -113,7 +113,7 @@ class MushafPageHeader extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: <Widget>[
-          Text(showBasmala ? MadinaText.basmala : '', style: s.copyWith(fontFamily: MadinaText.fontFamily)),
+          Text(showBasmala ? MadinaText.basmala : '', style: s.copyWith(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight)),
           Text('سُورَةُ $surahName', style: s),
         ],
       ),

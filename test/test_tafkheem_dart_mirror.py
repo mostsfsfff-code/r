@@ -92,9 +92,14 @@ class Rule(unittest.TestCase):
                        "if (2 * spans[p][0] < _tkSkipFrames) {", "..tkConf = math.min(1.0, 0.5 + (_tkPartnerGop - gop) / (2 * _tkPartnerGop))",
                        "..eventAlt = '$code$heard';", "_raise(t, Tier.error);"):
             self.assertIn(needle, body)
-        self.assertIn("if (tajweed) {\n    _partnerConfusion(exp, spans, wmap, toks);\n  }", SC)
+        self.assertIn("if (tajweed) {\n    _partnerConfusion(exp, spans, wmap, toks);\n    _letterConfusion(exp, toks);\n  }", SC)
+        self.assertIn("const Map<String, String> _tkLetterConfusion = <String, String>{'ذ': 'ثز', 'ث': 'ذ', 'ز': 'ذ'};", SC)
+        self.assertIn("const double _tkLetterConfusionGop = 10.0;", SC)
+        self.assertIn("if (t.cls != 'consonant' || t.free != 'sub' || (t.tier != Tier.ok && t.tier != Tier.doubt)) {", SC)
         py = open(os.path.join(ROOT, "tools/scoring_ref/scoring.py"), encoding="utf-8").read()
-        self.assertIn("if tajweed:\n        _partner_confusion(toks, exp, spans, wmap)", py)
+        self.assertIn("if tajweed:\n        _partner_confusion(toks, exp, spans, wmap)\n        _letter_confusion(toks, exp)", py)
+        self.assertEqual(S.TK_LETTER_CONFUSION_GOP, 10.0)
+        self.assertEqual(S.TK_LETTER_CONFUSION, {"ذ": "ثز", "ث": "ذ", "ز": "ذ"})
 
     def test_it_runs_after_repeated_words_and_before_the_decisive_pass_in_both(self):
         self.assertLess(SC.index("_tafkheemNotes(exp, spans, wmap, words, tk50, tkFrames, toks, tkLp50 ?? lp50,"), SC.index("if (decisive) {"))

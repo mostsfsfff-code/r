@@ -8,6 +8,7 @@ import '../../../core/tajweed/arabic_text.dart';
 import '../recitation_session_controller.dart';
 import '../../../core/theme/mushaf_palette.dart';
 import '../../mushaf/mushaf_page_layout.dart' show measureMushafWord;
+import '../../../core/data/madina_text.dart';
 
 /// Shakes its child whenever [shakeToken] changes.
 class ShakeWidget extends StatefulWidget {
@@ -147,7 +148,8 @@ class WordChip extends StatelessWidget {
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
               style: TextStyle(
-                fontFamily: 'UthmanicHafs',
+                fontFamily: MadinaText.fontFamily,
+                fontWeight: MadinaText.weight,
                 fontSize: fontSize ?? (paper ? 29 : (hidden ? 30 : 33)),
                 height: fontSize != null ? 1.5 : (paper ? 2.0 : 1.95),
                 color: color,

@@ -173,7 +173,7 @@ class _FeedbackCenterScreenState extends State<FeedbackCenterScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(MadinaText.word(r.wordText), textDirection: TextDirection.rtl, style: TextStyle(fontFamily: MadinaText.fontFamily, fontSize: 28, height: 1.6, color: MushafPalette.ink)),
+                    Text(MadinaText.word(r.wordText), textDirection: TextDirection.rtl, style: TextStyle(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight, fontSize: 28, height: 1.6, color: MushafPalette.ink)),
                     Text('سورة ${r.surahName} • آية ${toArabicDigits(r.ayah)} • كلمة ${toArabicDigits(r.wordNumber)}', style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, color: MushafPalette.mutedInk)),
                   ],
                 ),

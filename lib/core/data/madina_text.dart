@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/painting.dart' show FontWeight;
 import 'package:flutter/services.dart' show rootBundle;
 
 /// The Quran text as the Madinah mushaf PRINTS it (King Fahd Complex, UthmanicHafs v3.0), for DISPLAY only - drawn with the bundled font
@@ -8,7 +9,13 @@ import 'package:flutter/services.dart' show rootBundle;
 class MadinaText {
   MadinaText._();
 
-  static const String fontFamily = 'UthmanicHafs';
+  /// The font that draws the display text. It is the Madinah font ONLY while the display text is loaded: that font draws the Tanzil text wrongly (dotted circles for the
+  /// silent-letter sign, a bare sukun ...), so a failed load falls back to the font that does.
+  static const String madinaFamily = 'UthmanicHafs';
+  static String get fontFamily => isLoaded ? madinaFamily : 'AmiriQuran';
+
+  /// The font's strokes are hairlines: a semi-bold request makes the engine thicken them (the font has one weight, so this is a rendering weight, the file is untouched).
+  static FontWeight get weight => isLoaded ? FontWeight.w600 : FontWeight.w400;
 
   /// The Tanzil basmala, as `mushafBasmala` writes it: the ayah that the display text is looked up by.
   static const String _basmalaTanzil = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ';
@@ -46,6 +53,22 @@ class MadinaText {
   static String get basmala {
     final List<String>? w = _byAyah[_basmalaTanzil];
     return w == null ? _basmalaTanzil : w.join(' ');
+  }
+
+  /// Loads everything it needs by itself (called by `main()` before the first screen: the seeds are loaded only when the database is created, which an installed app never does again).
+  static Future<void> ensureLoaded() async {
+    if (isLoaded) {
+      return;
+    }
+    try {
+      final Map<String, Object?> root = json.decode(await rootBundle.loadString('assets/quran_text.json')) as Map<String, Object?>;
+      final List<String> ayahs = <String>[
+        for (final Object? s in root['surahs']! as List<Object?>) for (final Object? a in (s! as Map<String, Object?>)['ayahs']! as List<Object?>) a! as String,
+      ];
+      await load(ayahs);
+    } on Object {
+      // without the display text the Tanzil text is shown in the font that draws it
+    }
   }
 
   /// Loads `assets/madina_text.json`; [tanzilAyahsInOrder] are the 6236 ayahs of `quran_text.json` in order. A file that does not fit them is ignored (the Tanzil text is then displayed).

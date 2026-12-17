@@ -33,10 +33,10 @@ const double _maxFont = 30;
 
 /// ONE font size for the whole mushaf (0.7.5): `width / _pageEm` on EVERY page, so every page has the same glyphs and the same stroke thickness. It used
 /// to be fitted to the median line of each page, which made the sparse pages (short lines) large and the dense ones small: 17 dp to 30 dp across the
-/// mushaf, page 109 at the top. [_pageEm] is the width, in em of the Madinah-mushaf font UthmanicHafs v3.0 (0.9.11; it was 13.76 em in AmiriQuran), of the line the size is fitted to: 13.93 em is exactly page 109's own
+/// mushaf, page 109 at the top. [_pageEm] is the width, in em of the Madinah-mushaf font UthmanicHafs v3.0 (0.9.12), of the line the size is fitted to: 19.1 em is the 99th percentile of the 8820 printed lines divided by the squeeze, so 99% of the lines stay as printed and a page shows its 15 lines at the default size (13.93 em, page 109's own, left 68% of them wider than the page)
 /// (tools/mushaf_line_widths.py measures it), so every page now has the size that page had.  A larger number gives smaller text (less scrolling): 15 em is
 /// 8% smaller, 16.8 em is the old average.  The size is also capped by the height of 15 lines ([_printedLines]) and by [_maxFont], both the same on every page.
-const double _pageEm = 13.93;
+const double _pageEm = 19.1;
 
 /// The most a printed line may be scaled down to fit the page when the text is shown in its printed lines (font scale <= 1). Beyond it the words are poured
 /// again at the SAME size instead, so the size never changes from line to line.
@@ -58,7 +58,7 @@ double _wordEm(String text) {
     return hit;
   }
   final TextPainter tp = TextPainter(
-    text: TextSpan(text: text, style: const TextStyle(fontFamily: 'UthmanicHafs', fontSize: 100)),
+    text: TextSpan(text: text, style: TextStyle(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight, fontSize: 100)),
     textDirection: TextDirection.rtl,
     maxLines: 1,
   )..layout();
@@ -444,7 +444,7 @@ class MushafPageLayout extends StatelessWidget {
           child: Center(
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(MadinaText.basmala, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'UthmanicHafs', fontSize: font * 1.1, height: 1.5, color: MushafPalette.ink)),
+              child: Text(MadinaText.basmala, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight, fontSize: font * 1.1, height: 1.5, color: MushafPalette.ink)),
             ),
           ),
         );

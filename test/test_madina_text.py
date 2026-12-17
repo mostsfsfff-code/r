@@ -81,13 +81,13 @@ class Font(unittest.TestCase):
         self.assertIn(eula, read("assets/licenses/KFGQPC-UthmanicHafs-LICENSE.txt"))
         self.assertIn("Free of Cost", eula)
 
-    def test_the_page_layout_is_fitted_to_this_font(self):
+    def test_the_page_layout_is_fitted_so_that_the_printed_lines_fit(self):
         import mushaf_line_widths as W
-        P = W.page_line_ems()
-        em = round(W.old_page_em(P[108]), 2)
+        em = W.page_em()
         self.assertIn(f"const double _pageEm = {em};", read("lib/features/mushaf/mushaf_page_layout.dart"))
-        for p in P:
-            self.assertLess(max(p), 24)                                       # no printed line is absurdly wide in this font
+        self.assertIn("const double _maxPrintedSqueeze = %s;" % W.SQUEEZE, read("lib/features/mushaf/mushaf_page_layout.dart"))
+        lines = [e for p in W.page_line_ems() for e in p]
+        self.assertLessEqual(sum(1 for e in lines if e > em * W.SQUEEZE) / len(lines), 0.011)       # at most ~1% of the printed lines are poured again
 
 
 class Wiring(unittest.TestCase):
@@ -97,18 +97,26 @@ class Wiring(unittest.TestCase):
         self.assertIn("family: UthmanicHafs", pub)
         self.assertIn("asset: assets/fonts/UthmanicHafs-v3.0.ttf", pub)
 
+    def test_the_display_text_is_loaded_before_the_first_screen_and_the_font_falls_back_without_it(self):
+        self.assertIn("await MadinaText.ensureLoaded();", read("lib/main.dart"))
+        m = read("lib/core/data/madina_text.dart")
+        self.assertIn("static String get fontFamily => isLoaded ? madinaFamily : 'AmiriQuran';", m)
+        self.assertIn("static FontWeight get weight => isLoaded ? FontWeight.w600 : FontWeight.w400;", m)
+        self.assertIn("rootBundle.loadString('assets/quran_text.json')", m)        # self-contained: the seeds are loaded only when the database is created
+
     def test_the_display_hook_and_the_loader(self):
         self.assertIn("MadinaText.ayahWords(text) ?? madinahWords(splitAyahWords(text))", read("lib/core/tajweed/arabic_text.dart"))
         self.assertIn("await MadinaText.load(<String>[for (final SurahSeed s in seeds) ...s.ayahs]);", read("lib/core/data/quran_seed.dart"))
-        self.assertIn("static const String fontFamily = 'UthmanicHafs';", read("lib/core/data/madina_text.dart"))
+        self.assertIn("static const String madinaFamily = 'UthmanicHafs';", read("lib/core/data/madina_text.dart"))
 
     def test_every_screen_that_draws_quran_words_uses_the_madinah_font(self):
         for p in ("features/memorize_engine/recitation_screen.dart", "features/mushaf/surah_screen.dart", "features/mushaf/mutashabihat_sheet.dart",
                   "features/memorize_engine/widgets/recitation_widgets.dart", "features/mushaf/surah_list.dart", "features/mushaf/ayah_info_sheet.dart"):
             s = read("lib/" + p)
-            self.assertIn("UthmanicHafs", s, p)
+            self.assertIn("MadinaText.fontFamily", s, p)
+            self.assertNotIn("'UthmanicHafs'", s, p)                                                # never the Madinah font by name: only while the display text is loaded
         layout = read("lib/features/mushaf/mushaf_page_layout.dart")
-        self.assertIn("TextStyle(fontFamily: 'UthmanicHafs', fontSize: 100)", layout)             # the width the layout measures is the width of the font that draws
+        self.assertIn("TextStyle(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight, fontSize: 100)", layout)   # the width the layout measures is the width of the font+weight that draws
         self.assertNotIn("TextStyle(fontFamily: 'AmiriQuran', fontSize: 100)", layout)
         self.assertIn("Text(ayahDisplayText(ayah.text)", read("lib/features/mushaf/surah_list.dart"))
         self.assertIn("Text(ayahDisplayText(ayah.text)", read("lib/features/mushaf/ayah_info_sheet.dart"))

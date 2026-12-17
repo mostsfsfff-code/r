@@ -56,7 +56,8 @@ class Motion(unittest.TestCase):
 
     def test_the_home_greets_by_the_time_of_day(self):
         s = read("lib/features/mushaf/surah_index_screen.dart")
-        self.assertIn("subtitle: _warmSubtitle(),", s)
+        self.assertIn("(String, String) _greeting()", s)
+        self.assertIn("greeting: hello.$1,", s)
         for needle in ("صباح النور", "طاب يومك", "مساؤك طمأنينة", "ليلتك سكينة"):
             self.assertIn(needle, s)
 
