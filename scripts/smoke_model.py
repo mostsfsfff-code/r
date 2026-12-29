@@ -16,6 +16,8 @@ for frames in (250, 400, 1000):
     assert out.shape == (1, frames // 2, 43), out.shape
     assert abs(np.exp(out).sum(-1) - 1).max() < 1e-3, "not log-softmax"
     if len(res) > 1:
-        assert res[1].shape == (1, frames // 2, 4), res[1].shape
-        assert abs(np.exp(res[1]).sum(-1) - 1).max() < 1e-3, "tafkheem head is not log-softmax"
+        # 4 tafkheem classes (log-softmax) + 1 thickening score (0.9.16, not a probability); the app reads 5 (kTafkheemClasses)
+        assert res[1].shape == (1, frames // 2, 5), res[1].shape
+        assert abs(np.exp(res[1][..., :4]).sum(-1) - 1).max() < 1e-3, "tafkheem head is not log-softmax"
+        assert np.isfinite(res[1][..., 4]).all(), "thickening score is not finite"
 print("OK onnxruntime", ort.__version__, path)
