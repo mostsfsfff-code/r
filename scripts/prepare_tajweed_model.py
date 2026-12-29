@@ -18,8 +18,8 @@ BYTES = 25899821
 # `tafkheem` [1, T/2, 4] (blank, mofakham, moraqaq, low_mofakham).  models_src/sifat/tafkheem_head.npz holds its 4x512 weights; the result is deterministic
 # and pinned here, and the phoneme output `logprobs` stays bit-identical (tested).  Without the .npz the original model is shipped unchanged.
 HEAD_NPZ = "models_src/sifat/tafkheem_head.npz"
-SHA256_WITH_HEAD = "4612aba35c04b1c2e99e3a28381ef114574747067a90916556dc211c14e40081"
-BYTES_WITH_HEAD = 25908486
+SHA256_WITH_HEAD = "70e5df806f69e67f2d53dde29a4c7c44fe841fe62f6b794d9c302e332b94375b"
+BYTES_WITH_HEAD = 25910862
 PHONEMES = list("ءبتثجحخدذرزسشصضطظعغفقكلمنهوياۦۥ") + ["َ", "ُ", "ِ", "۪", "ـ", "ٲ", "ڇ", "ں", "۾", "ۜ", "ؙ"]
 NOTICE = """# Model notice
 
@@ -57,6 +57,8 @@ def main() -> int:
         import tafkheem_head as T
         z = np.load(HEAD_NPZ)
         shipped = T.add_head(data, z["weight"], z["bias"])
+        e = np.load("models_src/sifat/emph_head.npz")          # 0.9.16: the thickening score, fifth column (scripts/train_emph_head.py)
+        shipped = T.add_emph(shipped, "tafkheem", e["weight"], float(e["bias"]))
         shipped_sha, shipped_bytes, with_head = hashlib.sha256(shipped).hexdigest(), len(shipped), True
         if shipped_bytes != BYTES_WITH_HEAD or shipped_sha != SHA256_WITH_HEAD:
             print("FATAL: the model with the tafkheem head failed its size/SHA-256 check (%d bytes, %s)" % (shipped_bytes, shipped_sha), file=sys.stderr)

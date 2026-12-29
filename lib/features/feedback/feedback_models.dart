@@ -3,7 +3,7 @@ import '../memorize_engine/recitation_session_controller.dart' show WordStatus;
 import '../memorize_engine/word_issue.dart';
 
 /// Identifies the build in every record (so a record can be matched with the code that produced the verdict).
-const String kFeedbackBuildTag = 'rafiq-0.9.14+50';
+const String kFeedbackBuildTag = 'rafiq-0.9.16+52';
 
 /// What the app knew about ONE word at the moment the reader pressed it: the text, the verdict, the reasons, and all the evidence.
 class WordSnapshot {

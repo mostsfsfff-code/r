@@ -386,7 +386,9 @@ const Map<String, String> _tkFamily = <String, String>{
 const Set<String> _tkLightChecked = <String>{'ب', 'ت', 'ث', 'ج', 'ح', 'د', 'ذ', 'ز', 'س', 'ش', 'ع', 'ف', 'ك', 'م', 'ن', 'ه', 'ر', 'ل', 'ا'};
 // the letters judged for thickening before 0.9.8; the others need a stronger proof (114:1 «الناس»: ن M 0.78 / R 0.66 on a correct reading)
 const Set<String> _tkLightCore = <String>{'س', 'د', 'ت', 'ذ', 'ك', 'ح', 'ر', 'ل', 'ا'};
-const double _tkStrongExt = 0.90;
+const double _tkStrongExt = 0.70; // 0.9.15: was 0.90 (2:17 «نارًا»: thick noon, M 0.75, nothing against it, was missed)
+const double _tkExtRightOk = 0.30; // ... a spike of the REQUIRED class >= this in the same unit blocks it (114:1 «الناس»: M 0.78 with R 0.66 on a correct reading)
+const double _tkCarrierOk = 0.80; // an alif after a heavy letter whose own spike is M >= this: the alif's lone light spike is a contradiction, not a verdict (2:17 «أضاءت»)
 // The emphatic pairs: a heavy letter read light is heard by the phoneme head as its light partner (ط->ت ...), and the other way round.
 const Map<String, String> _tkPartner = <String, String>{
   'ص': 'س', 'ض': 'د', 'ط': 'ت', 'ظ': 'ذ', 'ق': 'ك', 'س': 'ص', 'د': 'ض', 'ت': 'ط', 'ذ': 'ظ', 'ك': 'ق',
@@ -406,7 +408,8 @@ const double _tkCExtra = 0.5;
 const int _tkSkipFrames = 12; // no unit starting within 0.24 s of the start can be an error (the first frame of a recording is confidently wrong)
 const int _tkActivePad = 2;
 const double _tkSpikeMin = 0.30;
-const int kTafkheemClasses = 4; // blank, mofakham, moraqaq, low mofakham
+const int kTafkheemClasses = 5; // columns of the model output: 4 classes + the thickening score
+const int kTafkheemProbs = 4; // blank, mofakham, moraqaq, low mofakham
 
 class _TkSpike {
   _TkSpike(this.frame, this.cls, this.prob);
@@ -628,6 +631,76 @@ void _letterConfusion(List<int> exp, List<TokenEvidence> toks) {
   }
 }
 
+// 0.9.16 - THICKENING head (mirror of _emph_notes in scoring.py; scripts/train_emph_head.py): the fifth column of the tafkheem output, for the light letters the tafkheem head is deaf to.
+const String _emphLetters = 'لمنف';
+const double _emphError = 4.097;
+const double _emphDoubt = 3.132;
+const Map<String, double> _emphMedian = <String, double>{'ل': -4.917, 'م': -4.893, 'ن': -4.726, 'ف': -4.764};
+
+void _emphNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<ExpectedWord> words, Float64List tk, int tkFrames, List<TokenEvidence> toks) {
+  final List<int> at = <int>[];
+  final List<String> lets = <String>[];
+  final List<double> scores = <double>[];
+  for (int p = 0; p < exp.length; p++) {
+    final String sym = kQpsVocab[exp[p]];
+    if (!_emphLetters.contains(sym) || (p > 0 && exp[p - 1] == exp[p] && wmap[p - 1] == wmap[p])) {
+      continue;
+    }
+    if (sym == 'ل') {
+      final String u = String.fromCharCodes(words[wmap[p]].uthmani.runes.where((int r) => (r >= 0x0621 && r <= 0x064A) || r == 0x0671)).replaceAll('\u0671', 'ا');
+      if (u.contains('لله')) {
+        continue; // the lam of Allah is legitimately heavy
+      }
+    }
+    int q = p;
+    while (q + 1 < exp.length && exp[q + 1] == exp[p] && wmap[q + 1] == wmap[p]) {
+      q++;
+    }
+    final int v = (q + 1 < exp.length && toks[q + 1].cls == 'vowel') ? q + 1 : p;
+    double sum = 0;
+    int n = 0;
+    for (int f = math.max(0, 2 * spans[v][0] - 1); f < math.min(tkFrames, 2 * spans[v][1] + 2); f++) {
+      final double z = tk[f * kTafkheemClasses + kTafkheemProbs];
+      if (z > -100) {
+        sum += z;
+        n++;
+      }
+    }
+    if (n > 0) {
+      at.add(p);
+      lets.add(sym);
+      scores.add(sum / n);
+    }
+  }
+  for (int i = 0; i < at.length; i++) {
+    final List<double> others = <double>[
+      for (int j = 0; j < at.length; j++)
+        if (j != i && lets[j] == lets[i]) scores[j],
+    ]..sort();
+    final int h = others.length ~/ 2;
+    final double m = others.length >= 2 ? (others.length.isOdd ? others[h] : (others[h - 1] + others[h]) / 2) : _emphMedian[lets[i]]!;
+    final double r = scores[i] - m;
+    final TokenEvidence t = toks[at[i]];
+    if (r <= _emphDoubt || (t.tier != Tier.ok && t.tier != Tier.doubt) || 2 * spans[at[i]][0] < _tkSkipFrames) {
+      continue;
+    }
+    t
+      ..tkExp = 'R'
+      ..tkHeard = 'M'
+      ..tkConf = math.min(1.0, 0.7 + math.max(0.0, r - _emphDoubt) / 10)
+      ..tkOther = 0.0;
+    if (r > _emphError) {
+      t
+        ..eventKind = 'tafkheem'
+        ..eventMargin = r
+        ..eventAlt = 'RM';
+      _raise(t, Tier.error);
+    } else {
+      _raise(t, Tier.doubt);
+    }
+  }
+}
+
 /// [tk] = log-probs [tkFrames, 4] of the tafkheem head at 50 fps (lead dropped: the time axis of lp50).
 void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<ExpectedWord> words, Float64List tk, int tkFrames, List<TokenEvidence> toks,
     Float64List? lp50, int frames50) {
@@ -670,7 +743,7 @@ void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<E
       continue;
     }
     int best = 0;
-    for (int c = 0; c < k; c++) {
+    for (int c = 0; c < kTafkheemProbs; c++) {
       pr[f * k + c] = math.exp(tk[f * k + c]);
       if (pr[f * k + c] > pr[f * k + best]) {
         best = c;
@@ -778,11 +851,19 @@ void _tafkheemNotes(List<int> exp, List<List<int>> spans, List<int> wmap, List<E
       }
     }
     final double bar = heavyExpected ? _tkStrong : (_tkLightCore.contains(sym) ? _tkStrongLight : _tkStrongExt);
-    final bool sureRight = right >= ((heavyExpected || _tkLightCore.contains(sym)) ? _tkRightOk : 0.5);
-    final bool strong = inside && wrong >= bar && !sureRight;
-    final bool corr = inside && wrong >= _tkCorr && corroborated && !sureRight;
+    bool sureRight = right >= ((heavyExpected || _tkLightCore.contains(sym)) ? _tkRightOk : _tkExtRightOk);
+    bool strong = inside && wrong >= bar && !sureRight;
+    bool corr = inside && wrong >= _tkCorr && corroborated && !sureRight;
     // no spike at all, but the phoneme head heard the light partner of a heavy letter and not the letter itself (ط->ت): tarqeeq, as the ear hears it
     final bool silent = cands.isEmpty && heavyExpected && corroborated;
+    if ((strong || corr) && u.cls == 'madd' && heavyExpected && ui > 0 && units[ui - 1].w == u.w) {
+      final int kc = own[ui - 1];
+      if (kc >= 0 && spikes[kc].cls == 1 && spikes[kc].prob >= _tkCarrierOk) {
+        strong = false; // the carrier letter sounds heavy: the alif is a doubt (held), not an accusation
+        corr = false;
+        sureRight = true;
+      }
+    }
     final TokenEvidence t = toks[u.p];
     if (strong || corr || silent) {
       final String shown = silent ? 'R' : (heardCode ?? 'R');
@@ -939,6 +1020,11 @@ void _buildExpected(List<ExpectedWord> words, List<int> exp, List<int> wmap, Map
 // (the gap between the last sound of word k and the first of word k+1: 27 frames on the owner's 2:49 recording, every other gap <= 6); the word is judged in its STOP form when the FIRST sound of the
 // tail of its connected form (the connecting vowel) was not pronounced. A reciter who pauses but goes on pronouncing it (a breath) keeps the connected form.
 const int _pauseFrames = 15; // 0.6 s at 25 fps
+
+// 0.9.15 - a ghunna (noon / meem with shadda) held far longer than its two counts: timed in this reader's own unit (mirror of GHUNNA_* in scoring.py)
+const double _ghunnaTempoFloor = 5.0; // frames per two counts: a tempo below this is noise
+const double _ghunnaDoubtRatio = 9.0;
+const double _ghunnaErrorRatio = 12.0;
 
 int _stopKeep(ExpectedWord w) {
   final List<int> sf = (w.stop ?? w.wasl).runes.toList();
@@ -1153,6 +1239,9 @@ AyahJudgement judgeAyah(
   if (tk50 != null && tkFrames > 0) {
     // tkLp50 = the phoneme stream of the SAME pass as tk50 (the full-context pass); without it the committed chunks' stream is used
     _tafkheemNotes(exp, spans, wmap, words, tk50, tkFrames, toks, tkLp50 ?? lp50, tkLp50 != null ? tkFrames : frames50);
+    if (tajweed) {
+      _emphNotes(exp, spans, wmap, words, tk50, tkFrames, toks);
+    }
   }
   if (decisive) {
     resolveDoubts(toks);
@@ -1731,6 +1820,19 @@ void _tajweedEvents(Float64List lp, int frames, List<int> exp, List<List<int>> s
           ..eventAlt = m.$2;
       }
       _raise(rec, t);
+    }
+    if (rules && kind == 'ghunna_shadda' && tempo != null && q + 1 < exp.length) {
+      final double r = (spans[q + 1][0] - spans[p][0]) / math.max(tempo, _ghunnaTempoFloor) * 2.0;
+      if (r > _ghunnaErrorRatio) {
+        rec
+          ..eventKind = 'ghunna_shadda'
+          ..eventMargin = r
+          ..eventAlt = 'long'
+          ..eventRatio = r;
+        _raise(rec, Tier.error);
+      } else if (r > _ghunnaDoubtRatio) {
+        _raise(rec, Tier.doubt);
+      }
     }
   }
 }

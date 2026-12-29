@@ -29,7 +29,7 @@ def dart_crc32(data: bytes) -> int:
 
 class Constants(unittest.TestCase):
     def test_thresholds_match(self):
-        for name, val in (("_tkStrong", S.TK_STRONG), ("_tkStrongLight", S.TK_STRONG_LIGHT), ("_tkPartnerGop", S.TK_PARTNER_GOP), ("_tkStrongExt", S.TK_STRONG_EXT), ("_tailTol", S.TAIL_TOL), ("_tkRightOk", S.TK_RIGHT_OK), ("_tkSureOwn", S.TK_SURE_OWN), ("_tkCClass", S.TK_C_CLASS), ("_tkCorr", S.TK_CORR), ("_tkHold", S.TK_HOLD), ("_tkCMiss", S.TK_C_MISS), ("_tkCExtra", S.TK_C_EXTRA),
+        for name, val in (("_tkStrong", S.TK_STRONG), ("_tkStrongLight", S.TK_STRONG_LIGHT), ("_tkPartnerGop", S.TK_PARTNER_GOP), ("_tkStrongExt", S.TK_STRONG_EXT), ("_tkExtRightOk", S.TK_EXT_RIGHT_OK), ("_tkCarrierOk", S.TK_CARRIER_OK), ("_ghunnaTempoFloor", S.GHUNNA_TEMPO_FLOOR), ("_ghunnaDoubtRatio", S.GHUNNA_DOUBT_RATIO), ("_ghunnaErrorRatio", S.GHUNNA_ERROR_RATIO), ("_tailTol", S.TAIL_TOL), ("_tkRightOk", S.TK_RIGHT_OK), ("_tkSureOwn", S.TK_SURE_OWN), ("_tkCClass", S.TK_C_CLASS), ("_tkCorr", S.TK_CORR), ("_tkHold", S.TK_HOLD), ("_tkCMiss", S.TK_C_MISS), ("_tkCExtra", S.TK_C_EXTRA),
                           ("_tkSpikeMin", S.TK_SPIKE_MIN)):
             m = re.search(r"const double %s = ([0-9.]+);" % name, SC)
             self.assertIsNotNone(m, name)
@@ -38,7 +38,7 @@ class Constants(unittest.TestCase):
             m = re.search(r"const int %s = ([0-9]+);" % name, SC)
             self.assertIsNotNone(m, name)
             self.assertEqual(int(m.group(1)), val, name)
-        self.assertIn("const int kTafkheemClasses = 4;", SC)
+        self.assertIn("const int kTafkheemClasses = 5;", SC)
         for dart, py in (("_tkHeavyLetters", S.TK_HEAVY_LETTERS), ("_tkContextLetters", S.TK_CONTEXT_LETTERS), ("_tkPlainLetters", S.TK_PLAIN_LETTERS),
                          ("_tkLightChecked", S.TK_LIGHT_CHECKED), ("_tkLightCore", S.TK_LIGHT_CORE)):
             m = re.search(r"const Set<String> %s = <String>\{([^}]*)\};" % dart, SC)
@@ -64,11 +64,12 @@ class Rule(unittest.TestCase):
                        "code = (sym == 'ا' && prevConsonant != null && _tkHeavyLetters.contains(prevConsonant)) ? 'M' : null;",
                        "if (!explained) {",
                        "final bool corroborated = partner != null && heard.contains(partner) && (heavyExpected ? !heard.contains(sym) : true);",
-                       "final bool strong = inside && wrong >= bar && !sureRight;", "final bool corr = inside && wrong >= _tkCorr && corroborated && !sureRight;",
+                       "bool strong = inside && wrong >= bar && !sureRight;", "bool corr = inside && wrong >= _tkCorr && corroborated && !sureRight;",
+                       "if ((strong || corr) && u.cls == 'madd' && heavyExpected && ui > 0 && units[ui - 1].w == u.w) {", "if (kc >= 0 && spikes[kc].cls == 1 && spikes[kc].prob >= _tkCarrierOk) {",
                        "final bool silent = cands.isEmpty && heavyExpected && corroborated;",
                        "(cands.isEmpty && heavyExpected && partner != null && heard.contains(partner)) || (cands.isNotEmpty && wrong >= bar && (sureRight || !inside))",
                        "final double bar = heavyExpected ? _tkStrong : (_tkLightCore.contains(sym) ? _tkStrongLight : _tkStrongExt);",
-                       "final bool sureRight = right >= ((heavyExpected || _tkLightCore.contains(sym)) ? _tkRightOk : 0.5);", "final double w = heavyExpected ? light : mof + low;",
+                       "bool sureRight = right >= ((heavyExpected || _tkLightCore.contains(sym)) ? _tkRightOk : _tkExtRightOk);", "final double w = heavyExpected ? light : mof + low;",
                        "if (!taken.contains(j) && _tkGap(u, spikes[j].frame) <= _tkErrGap) j,",
                        "final bool miss = uc != null && (spikes[j - 1].cls == 2) == (uc == 'M' || uc == 'L');",
                        "heardCode = heavyExpected ? 'R' : (mof >= low ? 'M' : 'L');",
@@ -77,7 +78,8 @@ class Rule(unittest.TestCase):
             self.assertIn(needle, SC)
         py = open(os.path.join(ROOT, "tools/scoring_ref/scoring.py"), encoding="utf-8").read()
         for needle in ("bar = TK_STRONG if heavy_expected else (TK_STRONG_LIGHT if sym in TK_LIGHT_CORE else TK_STRONG_EXT)",
-                       "sure_right = right >= (TK_RIGHT_OK if heavy_expected or sym in TK_LIGHT_CORE else 0.5)",
+                       "sure_right = right >= (TK_RIGHT_OK if heavy_expected or sym in TK_LIGHT_CORE else TK_EXT_RIGHT_OK)",
+                       "if (strong or corr) and u[\"cls\"] == \"madd\" and heavy_expected and ui > 0 and units[ui - 1][\"w\"] == u[\"w\"]:",
                        "strong = inside and wrong >= bar and not sure_right", "corr = inside and wrong >= TK_CORR and corroborated and not sure_right",
                        "silent = not cands and heavy_expected and corroborated",
                        "elif wrong >= TK_HOLD or (not cands and heavy_expected and partner is not None and partner in heard) or (cands and wrong >= bar and (sure_right or not inside)):",
@@ -161,8 +163,8 @@ class Plumbing(unittest.TestCase):
 
     def test_the_model_is_shipped_with_the_head_and_pinned(self):
         pm = read("scripts/prepare_tajweed_model.py")
-        self.assertIn('SHA256_WITH_HEAD = "4612aba35c04b1c2e99e3a28381ef114574747067a90916556dc211c14e40081"', pm)
-        self.assertIn("BYTES_WITH_HEAD = 25908486", pm)
+        self.assertIn('SHA256_WITH_HEAD = "70e5df806f69e67f2d53dde29a4c7c44fe841fe62f6b794d9c302e332b94375b"', pm)
+        self.assertIn("BYTES_WITH_HEAD = 25910862", pm)
         wf = read(".github/workflows/main.yml")
         self.assertIn("scripts/merge_tafkheem.py --qps assets/qps_reference.bin --check", wf)
 

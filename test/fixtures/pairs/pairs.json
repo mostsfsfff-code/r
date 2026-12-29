@@ -1,0 +1,67 @@
+{
+ "note": "Recorded by the owner: the SAME word read with the letter heavy and light. target = expected-token indexes of that letter; first word in begin form, last in stop form.",
+ "clips": {
+  "khalaqakum": {
+   "words": [
+    [
+     2,
+     21,
+     "خلقكم"
+    ]
+   ],
+   "target": [
+    2
+   ],
+   "thick": "khalaqakum_thick.wav",
+   "thin": "khalaqakum_thin.wav"
+  },
+  "kamathal": {
+   "words": [
+    [
+     2,
+     17,
+     "كمثل"
+    ]
+   ],
+   "target": [
+    2
+   ],
+   "thick": "kamathal_thick.wav",
+   "thin": "kamathal_thin.wav"
+  },
+  "makhmasa": {
+   "words": [
+    [
+     5,
+     3,
+     "مخمصة"
+    ]
+   ],
+   "target": [
+    3
+   ],
+   "thick": "makhmasa_thick.wav",
+   "thin": "makhmasa_thin.wav"
+  },
+  "dalleen": {
+   "words": [
+    [
+     1,
+     7,
+     "ولا"
+    ],
+    [
+     1,
+     7,
+     "الضالين"
+    ]
+   ],
+   "target": [
+    17,
+    18
+   ],
+   "thick": "dalleen_thick.wav",
+   "thin": "dalleen_thin.wav"
+  }
+ }
+}

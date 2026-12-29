@@ -1,0 +1,20 @@
+{
+ "letters": "لمنف",
+ "threshold_error": 4.097,
+ "threshold_doubt": 3.132,
+ "global_median": {
+  "ل": -4.917,
+  "م": -4.893,
+  "ن": -4.726,
+  "ف": -4.764
+ },
+ "validation": {
+  "units": 986,
+  "positives": 22,
+  "scored_units": 495,
+  "scored_positives": 10,
+  "auc_leave_one_ayah_out": 0.866,
+  "recall_at_2pct_false": 0.5,
+  "held_out_pairs": "3/4"
+ }
+}

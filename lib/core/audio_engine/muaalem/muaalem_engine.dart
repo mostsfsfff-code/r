@@ -1197,7 +1197,7 @@ class _Worker {
       if (blank) {
         out ??= Float32List.fromList(lp);
         for (int c = 0; c < v; c++) {
-          out[j * v + c] = c == 0 ? 0.0 : -23.0;
+          out[j * v + c] = c == 0 ? 0.0 : (v == kTafkheemClasses && c >= kTafkheemProbs ? -1000.0 : -23.0); // -1000 = no thickening score in silence
         }
       }
     }

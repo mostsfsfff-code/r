@@ -563,6 +563,14 @@ def _tajweed_events(lp, exp, spans, ivs, toks, cfg, lp50=None, rate=0.0, rules=T
             elif m < soft + shift["soft_shift"]: tier = "doubt"
             rec["event"] = {"kind": kind, "margin": round(m, 3), "alt": name}
             _raise(rec, tier)
+        if rules and kind == "ghunna_shadda" and tempo is not None and q + 1 < len(syms):
+            r = (spans[q + 1][0] - spans[p][0]) / max(tempo, GHUNNA_TEMPO_FLOOR) * 2.0
+            rec["ghunna_len"] = round(r, 2)
+            if r > GHUNNA_ERROR_RATIO:
+                rec["event"] = {"kind": "ghunna_shadda", "margin": round(r, 2), "alt": "long", "ratio": round(r, 2)}
+                _raise(rec, "error")
+            elif r > GHUNNA_DOUBT_RATIO:
+                _raise(rec, "doubt")
 
 
 def _vowel_presence(rec, lp50, exp, spans, p, wmap, n_words, align50, dec50):
@@ -808,7 +816,8 @@ TK_FAMILY = {"ص": "سزش", "س": "صشز", "ض": "دظذ", "د": "ضتذ", "ط
 # every plain light letter can be read heavy (the head spikes M for any unit: 985 light units on 41 recordings, 3 with M >= 0.45, all >= 0.98 - ع ف ن)
 TK_LIGHT_CHECKED = frozenset("بتثجحدذزسشعفكمنه") | frozenset("رلا")
 TK_LIGHT_CORE = frozenset("سدتذكح") | frozenset("رلا")   # the letters judged for thickening before 0.9.8; the others need a stronger proof (114:1 «الناس»: ن M 0.78 / R 0.66 on a correct reading)
-TK_STRONG_EXT = 0.90
+TK_STRONG_EXT = 0.70           # 0.9.15: was 0.90; 2:17 «نارًا» (thick noon, M 0.75, nothing against it) was missed
+TK_EXT_RIGHT_OK = 0.30          # ... but any spike of the REQUIRED class >= 0.30 in the same unit blocks it (114:1 «الناس»: M 0.78 with R 0.66 on a correct reading)
 TK_CODE = {1: "M", 2: "R", 3: "L"}
 
 
@@ -835,6 +844,7 @@ TK_ACTIVE_PAD = 2            # frames added either side of the speaking span (fi
 #      partner letter).  Weaker evidence (>= TK_NOTE_CONF) makes the token a DOUBT: in a quick (live-window) pass that keeps the word from being finalised, so it
 #      waits for the full-context pass (which resolves doubts: `resolve_doubts`); in the full-context pass a doubt becomes "ok".
 # ---------------------------------------------------------------------------------------------------------------------
+TK_CARRIER_OK = 0.80          # an alif/madd after a heavy letter: if THAT letter's own spike is M >= this, the alif's lone «light» spike is a contradiction, not a verdict (2:17 «أضاءت»: reader said both heavy)
 TK_STRONG = 0.80             # a HEAVY letter read light: the head is least sure of the ghain / kha / qaf (it said light 0.55 for a correct ghain), so the bar is high
 TK_STRONG_LIGHT = 0.60       # a LIGHT letter read heavy: 700 judged units on 41 recordings are bimodal (525 below .35, 75 above .9), the few in between were thickened letters
 TK_CORR = 0.50
@@ -1029,11 +1039,16 @@ def _tafkheem_notes(toks, exp, spans, wmap, words, tk50, lp50=None):   # lp50: t
                 wrong, heard_code = w_, hc
             right = max(right, r_)
         bar = TK_STRONG if heavy_expected else (TK_STRONG_LIGHT if sym in TK_LIGHT_CORE else TK_STRONG_EXT)
-        sure_right = right >= (TK_RIGHT_OK if heavy_expected or sym in TK_LIGHT_CORE else 0.5)
+        sure_right = right >= (TK_RIGHT_OK if heavy_expected or sym in TK_LIGHT_CORE else TK_EXT_RIGHT_OK)
         strong = inside and wrong >= bar and not sure_right
         corr = inside and wrong >= TK_CORR and corroborated and not sure_right
         # no spike of its own, but the phoneme head heard the light partner of a heavy letter and not the letter itself (ط->ت): tarqeeq, as the ear hears it
         silent = not cands and heavy_expected and corroborated
+        if (strong or corr) and u["cls"] == "madd" and heavy_expected and ui > 0 and units[ui - 1]["w"] == u["w"]:
+            kc = own[ui - 1]
+            if kc is not None and spikes[kc][1] == 1 and spikes[kc][2] >= TK_CARRIER_OK:
+                strong = corr = False                                  # the carrier letter sounds heavy: the alif is a doubt (held), not an accusation
+                sure_right = True
         if strong or corr or silent:
             toks[p]["tk"] = {"exp": code, "heard": "R" if silent else heard_code, "conf": round(wrong, 3), "other": round(right, 3)}
             if u["lo"] >= TK_SKIP_FRAMES and toks[p]["tier"] in ("ok", "doubt"):
@@ -1154,6 +1169,72 @@ def apply_stops(words, stops):
     return out
 
 
+# 0.9.15 — a ghunna (noon / meem with shadda) held far longer than its two counts.  The model counts SYMBOLS and emitted its usual four for a ghunna sustained 2.4 s (2:21 «ٱلنَّاسُ»), so the
+# likelihood test (`ghunna_shadda`) saw nothing; the TIME from the run's start to the next sound, in this reader's own unit (the madd tempo), does: expert clips reach 8.8 (2 counts = 2.0).
+GHUNNA_TEMPO_FLOOR = 5.0     # frames per two counts: a tempo estimate below this is noise (22:11 gave 3.0)
+GHUNNA_DOUBT_RATIO = 9.0
+GHUNNA_ERROR_RATIO = 12.0
+
+
+# 0.9.16 - THICKENING head (scripts/train_emph_head.py; fifth column of the tafkheem output). Used for the light letters where the tafkheem head is deaf: lam (outside «الله»), meem, noon, fa.
+EMPH_LETTERS = "لمنف"
+EMPH_ERROR = 4.097
+EMPH_DOUBT = 3.132
+EMPH_MEDIAN = {"ل": -4.917, "م": -4.893, "ن": -4.726, "ف": -4.764}
+
+
+def emph_units(exp, wmap, letters, words):
+    """[(first token, harakah token (or the letter), word index, letter)]; a doubled letter once; the lam of Allah is legitimately heavy and skipped."""
+    out = []
+    for p in range(len(exp)):
+        sym = VOCAB[exp[p]]
+        if sym not in letters or (p > 0 and exp[p - 1] == exp[p] and wmap[p - 1] == wmap[p]):
+            continue
+        if sym == "ل":
+            u = "".join(c for c in words[wmap[p]].get("uthmani", "") if "\u0621" <= c <= "\u064a" or c == "\u0671").replace("\u0671", "ا")
+            if "لله" in u:
+                continue
+        q = p
+        while q + 1 < len(exp) and exp[q + 1] == exp[p] and wmap[q + 1] == wmap[p]:
+            q += 1
+        v = q + 1 if q + 1 < len(exp) and token_class(VOCAB[exp[q + 1]]) == "vowel" else p
+        out.append((p, v, wmap[p], sym))
+    return out
+
+
+def emph_relative(scores, lets, medians, groups=None):
+    """A score minus the median of the reader's OTHER units of the same letter (2 or more), else minus that letter's usual score."""
+    out = []
+    for i in range(len(scores)):
+        others = sorted(scores[j] for j in range(len(scores)) if j != i and lets[j] == lets[i] and (groups is None or groups[j] == groups[i]))
+        if len(others) >= 2:
+            h = len(others) // 2
+            m = others[h] if len(others) % 2 else (others[h - 1] + others[h]) / 2
+        else:
+            m = medians[lets[i]]
+        out.append(scores[i] - m)
+    return out
+
+
+def _emph_notes(toks, exp, spans, wmap, words, emph):
+    units, scores = [], []
+    for p, v, _wi, sym in emph_units(exp, wmap, EMPH_LETTERS, words):
+        a, b = max(0, 2 * spans[v][0] - 1), min(len(emph), 2 * spans[v][1] + 2)
+        x = [float(z) for z in emph[a:b] if z > -100.0]                       # -100 and below = no score (silence / a model without the column)
+        if x:
+            units.append((p, sym))
+            scores.append(sum(x) / len(x))
+    for (p, sym), r in zip(units, emph_relative(scores, [s for _, s in units], EMPH_MEDIAN)):
+        if r <= EMPH_DOUBT or toks[p]["tier"] not in ("ok", "doubt") or 2 * spans[p][0] < TK_SKIP_FRAMES:
+            continue
+        toks[p]["tk"] = {"exp": "R", "heard": "M", "conf": round(min(1.0, 0.7 + max(0.0, r - EMPH_DOUBT) / 10), 3), "other": 0.0}
+        if r > EMPH_ERROR:
+            toks[p]["event"] = {"kind": "tafkheem", "margin": round(r, 3), "alt": "RM"}
+            _raise(toks[p], "error")
+        else:
+            _raise(toks[p], "doubt")
+
+
 def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, rate_sps: float | None = None, lp50: np.ndarray | None = None,
                 ayah_end: bool = True, continues: bool = False, tajweed: bool = True, decisive: bool = False, tempo: float = 1.0,
                 tk50: np.ndarray | None = None, tk_lp50: np.ndarray | None = None):
@@ -1172,6 +1253,10 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
     # matrix uses the vowel temperature for GOP of vowels and consonant temperature otherwise.
     lp_v = log_softmax(logits, T_["vowel"])
     lp_c = log_softmax(logits, T_["consonant"])
+    emph = None
+    if tk50 is not None and np.asarray(tk50).shape[1] > 4:
+        tk50 = np.asarray(tk50)
+        emph, tk50 = tk50[:, 4], tk50[:, :4]
     exp, wmap, ivs = build_expected(words)
     lp_c_full = lp_c
     if ayah_end:
@@ -1255,6 +1340,8 @@ def judge_ayah(logits: np.ndarray, words: list[dict], cfg: Cfg | None = None, ra
         _letter_confusion(toks, exp)
     if tk50 is not None:
         _tafkheem_notes(toks, exp, spans, wmap, words, tk50, tk_lp50 if tk_lp50 is not None else lp50)
+    if tajweed and emph is not None:
+        _emph_notes(toks, exp, spans, wmap, words, emph)
     if decisive: resolve_doubts(toks)
     order = {"ok": 0, "doubt": 1, "error": 2}
     out = []

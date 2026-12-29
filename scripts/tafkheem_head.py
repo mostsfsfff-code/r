@@ -275,6 +275,43 @@ def cosine(a, b):
     return float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12))
 
 
+def expose_encoder(onnx_bytes):
+    """The same model with the encoder output (512 per frame) as a second graph output - for training the thickening head only, never shipped."""
+    model, gi, graph = load_graph(onnx_bytes)
+    graph = list(graph)
+    graph.append((12, 2, value_info_proto(ENCODER_OUT, 512)))
+    model[gi] = (7, 2, emit(graph))
+    return emit(model)
+
+
+def add_emph(onnx_bytes, out_name, weight, bias):
+    """Appends the THICKENING score (scripts/train_emph_head.py) as a fifth column of the tafkheem output: [log-probs(4) | score]."""
+    model, gi, graph = load_graph(onnx_bytes)
+    w = np.asarray(weight, np.float32).reshape(512, 1)
+    b = np.asarray([bias], np.float32).reshape(1)
+    inner = "/tafkheem/probs4"
+    out = []
+    done = False
+    for f, wt, v in graph:
+        if f == 1 and wt == 2:                                        # a node: rename the output of the one that produced `out_name`
+            node = parse_fields(v)
+            if any(nf == 2 and nv == out_name.encode() for nf, _nw, nv in node):
+                node = [(nf, nw, inner.encode() if nf == 2 and nv == out_name.encode() else nv) for nf, nw, nv in node]
+                v, done = emit(node), True
+        elif f == 12 and wt == 2 and any(nf == 1 and nv == out_name.encode() for nf, _nw, nv in parse_fields(v)):
+            continue                                                   # the old output declaration (re-declared with 5 columns below)
+        out.append((f, wt, v))
+    assert done, out_name
+    out.append((5, 2, tensor_proto("tafkheem.emph.weight", w)))
+    out.append((5, 2, tensor_proto("tafkheem.emph.bias", b)))
+    out.append((1, 2, node_proto("MatMul", "/emph/MatMul", [ENCODER_OUT, "tafkheem.emph.weight"], ["/emph/MatMul"])))
+    out.append((1, 2, node_proto("Add", "/emph/Add", ["/emph/MatMul", "tafkheem.emph.bias"], ["/emph/score"])))
+    out.append((1, 2, node_proto("Concat", "/emph/Concat", [inner, "/emph/score"], [out_name], (("axis", -1),))))
+    out.append((12, 2, value_info_proto(out_name, 5)))
+    model[gi] = (7, 2, emit(out))
+    return emit(model)
+
+
 def add_head(onnx_bytes, weight, bias, out_name="tafkheem", head_name="tafkheem_or_taqeeq"):
     """weight [K,512] (PyTorch Linear layout), bias [K].  Returns the new ONNX bytes (outputs: logprobs, tafkheem)."""
     k, d = weight.shape
