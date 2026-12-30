@@ -14,10 +14,10 @@ on:
         type: boolean
         default: false
       kind:
-        description: 'ماذا يُبنى: light = تحديث صغير فوق النسخة المثبّتة (الافتراضي) · full = أول تثبيت (يحمل النموذج) · both = الاثنان'
+        description: 'ماذا يُبنى: full = النسخة الكاملة بالنموذج (الافتراضي) · light = تحديث صغير فوق النسخة المثبّتة · both = الاثنان'
         type: choice
-        options: [light, full, both]
-        default: light
+        options: [full, light, both]
+        default: full
       all_abis:
         description: 'ابنِ أيضًا نسخة 32 بت للهواتف القديمة (أبطأ)'
         type: boolean
@@ -226,11 +226,11 @@ jobs:
             echo "abis=arm64-v8a" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Decide what to build (LIGHT by default - FULL only for the first install)
+      - name: Decide what to build (FULL by default)
         id: kind
         run: |
           k="${{ inputs.kind }}"
-          [ -n "$k" ] || k=light
+          [ -n "$k" ] || k=full
           if [ "$k" = full ] || [ "$k" = both ]; then echo "full=true" >> "$GITHUB_OUTPUT"; else echo "full=false" >> "$GITHUB_OUTPUT"; fi
           if [ "$k" = light ] || [ "$k" = both ]; then echo "light=true" >> "$GITHUB_OUTPUT"; else echo "light=false" >> "$GITHUB_OUTPUT"; fi
           echo "kind=$k"
