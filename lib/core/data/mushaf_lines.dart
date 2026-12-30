@@ -36,7 +36,7 @@ class MushafLine {
 }
 
 /// The exact line breaks of the Madinah mushaf: 604 pages, 15 lines each (assets/mushaf_lines.json, built by
-/// tools/build_mushaf_lines.py from the QPC page layout; geometry only, the text is the app's own).
+/// tools/build_mushaf_lines.py from the 1441H print; geometry only, the text is the app's own).
 class MushafLines {
   MushafLines._(this._pages);
 

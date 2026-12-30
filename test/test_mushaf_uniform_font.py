@@ -20,13 +20,13 @@ class Uniform(unittest.TestCase):
         # whatever the page holds, `fit` is computed before any item is read for the size: no `widest` feeds byWidth
         self.assertNotRegex(build, r"byWidth = \(width - 1\) / widest")
 
-    def test_printed_lines_are_used_only_where_they_fit_and_never_change_the_size(self):
-        self.assertIn("const double _maxPrintedSqueeze = 1.08;", LAYOUT)
-        self.assertIn("if (widest * font > width * _maxPrintedSqueeze) {\n            reflow = true;", LAYOUT)
+    def test_printed_lines_are_never_broken_differently_at_the_default_size(self):
+        self.assertIn("final bool reflow = scale > 1.001;", LAYOUT)
+        self.assertNotIn("_maxPrintedSqueeze", LAYOUT)
+        self.assertIn("printed: true", LAYOUT)
+        self.assertIn("fit: BoxFit.fill", LAYOUT)          # a too wide line is condensed, not wrapped
 
-    def test_page_em_keeps_99_percent_of_the_printed_lines_as_printed(self):
-        # 0.9.12: it used to be the width page 109 was fitted to (13.76 em in AmiriQuran); in the Madinah font 68% of the printed lines were wider than the page at that size and the
-        # owner had to set the text to 70%.  Now: the 99th percentile of the printed lines / the squeeze (tools/mushaf_line_widths.page_em).
+    def test_at_most_few_lines_are_condensed_and_not_by_much(self):
         try:
             import mushaf_line_widths as M
             from PIL import features
@@ -36,7 +36,9 @@ class Uniform(unittest.TestCase):
             self.skipTest("Pillow missing")
         P = M.page_line_ems()
         self.assertEqual(len(P), 604)
-        self.assertEqual(M.page_em(), page_em_constant())
+        lines = [e for p in P for e in p]
+        self.assertLess(sum(e > page_em_constant() for e in lines) / len(lines), 0.06)
+        self.assertLess(max(lines) / page_em_constant(), 1.22)
 
     def test_the_measured_spread_that_makes_a_per_page_size_unavoidable_to_notice(self):
         try:
@@ -50,7 +52,7 @@ class Uniform(unittest.TestCase):
         old = [(380 - 1) / M.old_page_em(e) for e in P]
         self.assertGreater(max(old) / min(old), 1.4)      # the old rule: sizes differed by 40% or more between pages
         lines = sorted(e for p in P for e in p)
-        self.assertAlmostEqual(lines[len(lines) // 2], 15.9, delta=0.4)
+        self.assertAlmostEqual(lines[len(lines) // 2], 14.9, delta=0.4)
 
 
 if __name__ == "__main__":

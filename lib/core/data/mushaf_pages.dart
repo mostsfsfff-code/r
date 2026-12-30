@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show rootBundle;
 
 /// The Madinah Mushaf layout: which surah:ayah each of the 604 pages starts at, and where each of the 30 juz starts.
-/// Source: Tanzil `quran-data.xml` (assets/mushaf_pages.json, copied unchanged; nothing estimated).
+/// Pages: the 1441H print of mushaf_lines.json; juz and quarters: Tanzil `quran-data.xml` (tools/gen_mushaf_pages.py).
 class MushafPages {
   MushafPages._(this._pageStarts, this._juzStarts, List<int> quarterStarts)
       : _quarterOfId = <int, int>{for (int i = 0; i < quarterStarts.length; i++) quarterStarts[i]: i + 1};

@@ -81,14 +81,6 @@ class Font(unittest.TestCase):
         self.assertIn(eula, read("assets/licenses/KFGQPC-UthmanicHafs-LICENSE.txt"))
         self.assertIn("Free of Cost", eula)
 
-    def test_the_page_layout_is_fitted_so_that_the_printed_lines_fit(self):
-        import mushaf_line_widths as W
-        em = W.page_em()
-        self.assertIn(f"const double _pageEm = {em};", read("lib/features/mushaf/mushaf_page_layout.dart"))
-        self.assertIn("const double _maxPrintedSqueeze = %s;" % W.SQUEEZE, read("lib/features/mushaf/mushaf_page_layout.dart"))
-        lines = [e for p in W.page_line_ems() for e in p]
-        self.assertLessEqual(sum(1 for e in lines if e > em * W.SQUEEZE) / len(lines), 0.011)       # at most ~1% of the printed lines are poured again
-
 
 class Wiring(unittest.TestCase):
     def test_pubspec(self):

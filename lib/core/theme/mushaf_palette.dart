@@ -7,9 +7,9 @@ import 'dark_mode.dart';
 /// the gold leaf and the white are the same by day and by night.
 /// The word colours are chosen for contrast ON PARCHMENT (the dark-theme tokens are too pale there).
 class MushafPalette {
-  static Color get paperTop => AppDarkMode.pick(const Color(0xFFFAEFC9), const Color(0xFF1D1A12));
-  static Color get paperBottom => AppDarkMode.pick(const Color(0xFFF1DDA3), const Color(0xFF14110B));
-  static Color get ink => AppDarkMode.pick(const Color(0xFF1B1912), const Color(0xFFF0E7CD));
+  static Color get paperTop => AppDarkMode.pick(const Color(0xFFFAEFC9), const Color(0xFF000000));
+  static Color get paperBottom => AppDarkMode.pick(const Color(0xFFF1DDA3), const Color(0xFF000000));
+  static Color get ink => AppDarkMode.pick(const Color(0xFF1B1912), const Color(0xFFEDEDED));
   static Color get correct => AppDarkMode.pick(const Color(0xFF0B9B50), const Color(0xFF3DDC84));
   static Color get wrong => AppDarkMode.pick(const Color(0xFFD42727), const Color(0xFFFF6F6F));
   /// Yellow shading behind a word whose tajweed rule failed (the letters were right).

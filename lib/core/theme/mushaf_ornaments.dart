@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'islamic_pattern.dart' show starPath;
+import 'dark_mode.dart';
 import 'mushaf_palette.dart';
 
 /// Illuminated-manuscript ornaments, all drawn in code (no images): the lobed ayah-end rosette, the pointed cartouche
@@ -80,7 +81,10 @@ Shader _foil(Rect r) => LinearGradient(
 /// The ayah-end marker: a gold-leaf lobed rosette around a cream disc, ringed in emerald, with the number in the middle.
 /// [tone] tints the disc (reading state); [halo] > 0 draws a soft ring around it (the ayah being recited).
 class AyahRosette extends StatelessWidget {
-  const AyahRosette({super.key, required this.label, required this.height, this.wide = false, this.disc, this.numberColor, this.haloColor, this.halo = 0});
+  const AyahRosette({super.key, required this.label, required this.height, this.wide = false, this.disc, this.numberColor, this.haloColor, this.halo = 0, this.plain = false});
+
+  /// The night page's ayah mark: a thin gold ring and a gold number on the page itself, nothing filled.
+  final bool plain;
 
   final String label;
   final double height;
@@ -105,19 +109,41 @@ class AyahRosette extends StatelessWidget {
               child: CustomPaint(painter: _HaloPainter(color: haloColor!, t: halo)),
             ),
           Positioned.fill(
-            child: CustomPaint(painter: _RosettePainter(disc: disc ?? MushafPalette.paperTop)),
+            child: CustomPaint(painter: plain ? const _RingPainter() : _RosettePainter(disc: disc ?? MushafPalette.paperTop) as CustomPainter),
           ),
           Padding(
             padding: EdgeInsets.symmetric(horizontal: height * 0.2),
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(label, style: TextStyle(fontFamily: 'Amiri', fontSize: height * 0.43, height: 1.0, fontWeight: FontWeight.w700, color: numberColor ?? MushafPalette.greenDeep)),
+              child: Text(label, style: TextStyle(fontFamily: 'Amiri', fontSize: height * 0.43, height: 1.0, fontWeight: FontWeight.w700, color: plain ? _RingPainter.gold : numberColor ?? ((disc ?? MushafPalette.paperTop).computeLuminance() < 0.3 ? MushafPalette.goldLight : MushafPalette.greenDeep))),
             ),
           ),
         ],
       ),
     );
   }
+}
+
+class _RingPainter extends CustomPainter {
+  const _RingPainter();
+
+  static const Color gold = Color(0xFFC6A552);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Rect r = (Offset.zero & size).deflate(size.height * 0.07);
+    final double h = r.height;
+    final Paint line = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = gold;
+    final int lobes = r.width > h * 1.1 ? 28 : 16;
+    canvas.drawPath(lobedStadiumPath(r, amp: h * 0.045, lobes: lobes), line..strokeWidth = math.max(0.8, h * 0.045));
+    final Rect ir = r.deflate(h * 0.13);
+    canvas.drawRRect(RRect.fromRectAndRadius(ir, Radius.circular(ir.height / 2)), line..strokeWidth = math.max(0.6, h * 0.025));
+  }
+
+  @override
+  bool shouldRepaint(covariant _RingPainter oldDelegate) => false;
 }
 
 class _RosettePainter extends CustomPainter {
@@ -326,7 +352,7 @@ class SurahTitleBand extends StatelessWidget {
       height: height,
       width: double.infinity,
       child: CustomPaint(
-        painter: const _BandPainter(),
+        painter: _BandPainter(night: AppDarkMode.isDark),
         child: Center(
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: height * 1.1),
@@ -342,10 +368,49 @@ class SurahTitleBand extends StatelessWidget {
 }
 
 class _BandPainter extends CustomPainter {
-  const _BandPainter();
+  const _BandPainter({required this.night});
+
+  final bool night;
+
+  /// The night band: black like the page, a fine gold double frame and a gold scroll at each end.
+  void _paintNight(Canvas canvas, Size size) {
+    final Rect r = (Offset.zero & size).deflate(1.0);
+    final double h = r.height;
+    final Paint line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xFFC6A552);
+    canvas.drawPath(cartouchePath(r, tip: h * 0.55), line..strokeWidth = 1.2);
+    canvas.drawPath(cartouchePath(r.deflate(h * 0.12), tip: h * 0.45), line..strokeWidth = 0.7);
+    for (final double side in <double>[1, -1]) {
+      // drawn for the left end, mirrored for the right one
+      canvas.save();
+      if (side < 0) {
+        canvas.translate(size.width, 0);
+        canvas.scale(-1, 1);
+      }
+      final double x = r.left + h * 0.55;
+      final double y = r.center.dy;
+      for (final double up in <double>[1, -1]) {
+        final Path scroll = Path()
+          ..moveTo(x, y)
+          ..cubicTo(x + h * 0.35, y - up * h * 0.05, x + h * 0.45, y - up * h * 0.38, x + h * 0.85, y - up * h * 0.28)
+          ..cubicTo(x + h * 1.1, y - up * h * 0.2, x + h * 0.95, y - up * h * 0.02, x + h * 0.8, y - up * h * 0.12)
+          ..moveTo(x + h * 0.55, y - up * h * 0.1)
+          ..quadraticBezierTo(x + h * 1.2, y, x + h * 1.75, y);
+        canvas.drawPath(scroll, line..strokeWidth = 0.9);
+      }
+      canvas.drawCircle(Offset(x, y), h * 0.07, Paint()..color = line.color);
+      canvas.restore();
+    }
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (night) {
+      _paintNight(canvas, size);
+      return;
+    }
     final Rect r = (Offset.zero & size).deflate(1.2);
     final Path outer = cartouchePath(r, tip: size.height * 0.9);
     canvas.drawPath(
@@ -374,7 +439,7 @@ class _BandPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _BandPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _BandPainter oldDelegate) => oldDelegate.night != night;
 }
 
 /// A hairline rule with a small gold diamond in the middle, for separating blocks on parchment.

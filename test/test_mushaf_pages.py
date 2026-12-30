@@ -24,7 +24,7 @@ class Pages(unittest.TestCase):
         self.text = load("assets/quran_text.json")["surahs"]
         self.starts = [tuple(x) for x in self.p["pages"]]
     def page(self, s, a): return bisect.bisect_right(self.starts, (s, a))
-    def test_matches_the_tanzil_xml(self):
+    def test_matches_the_printed_lines_and_the_tanzil_juz(self):
         import gen_mushaf_pages
         self.assertEqual(gen_mushaf_pages.build()["pages"], self.p["pages"])
         self.assertEqual(gen_mushaf_pages.build()["juz"], self.p["juz"])

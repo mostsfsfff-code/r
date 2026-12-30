@@ -7,6 +7,7 @@ import '../../core/data/mushaf_lines.dart';
 import '../../core/data/mushaf_pages.dart';
 import '../../core/tajweed/arabic_text.dart';
 import '../../core/theme/app_motion.dart';
+import '../../core/theme/dark_mode.dart';
 import '../../core/theme/mushaf_ornaments.dart';
 import '../../core/theme/mushaf_palette.dart';
 import '../../core/data/madina_text.dart';
@@ -23,24 +24,24 @@ typedef MushafWordBuilder = Widget Function(BuildContext context, int ayahId, in
 typedef MushafMarkerBuilder = Widget Function(BuildContext context, int ayahId, double size);
 
 const double _gapEm = 0.16;
-const double _markerEm = 1.3;
-const double _markerEmWide = 1.9;
+
+/// The smallest gap between two words of a PRINTED line (the printed mushaf sets them close).
+const double _printedGapEm = 0.06;
+/// A justified printed line with wide gaps is widened horizontally (the printed mushaf stretches letters, not spaces), up to [_maxStretchX].
+const double _printedEvenGapEm = 0.22;
+const double _maxStretchX = 1.15;
+const double _markerEm = 1.1;
+const double _markerEmWide = 1.6;
 
 /// Width (in em) of the rub' al-hizb mark printed before the first word of a quarter's first ayah.
 const double _rubEm = 1.5;
 const double _minFont = 12;
 const double _maxFont = 30;
 
-/// ONE font size for the whole mushaf (0.7.5): `width / _pageEm` on EVERY page, so every page has the same glyphs and the same stroke thickness. It used
-/// to be fitted to the median line of each page, which made the sparse pages (short lines) large and the dense ones small: 17 dp to 30 dp across the
-/// mushaf, page 109 at the top. [_pageEm] is the width, in em of the Madinah-mushaf font UthmanicHafs v3.0 (0.9.12), of the line the size is fitted to: 19.1 em is the 99th percentile of the 8820 printed lines divided by the squeeze, so 99% of the lines stay as printed and a page shows its 15 lines at the default size (13.93 em, page 109's own, left 68% of them wider than the page)
-/// (tools/mushaf_line_widths.py measures it), so every page now has the size that page had.  A larger number gives smaller text (less scrolling): 15 em is
-/// 8% smaller, 16.8 em is the old average.  The size is also capped by the height of 15 lines ([_printedLines]) and by [_maxFont], both the same on every page.
-const double _pageEm = 19.1;
-
-/// The most a printed line may be scaled down to fit the page when the text is shown in its printed lines (font scale <= 1). Beyond it the words are poured
-/// again at the SAME size instead, so the size never changes from line to line.
-const double _maxPrintedSqueeze = 1.08;
+/// ONE font size for the whole mushaf: `width / _pageEm` on EVERY page. A printed line is NEVER broken differently from the Madinah mushaf: a line
+/// wider than the page is condensed horizontally (same height), a narrower one is justified. 18 em keeps about 95% of the printed lines uncondensed
+/// (tools/mushaf_line_widths.py measures it).
+const double _pageEm = 18.0;
 
 /// The printed page has 15 lines: the height limit uses 15 on every page (pages 1-2 have fewer lines) so the size cannot depend on the page.
 const int _printedLines = 15;
@@ -48,6 +49,9 @@ const double _footerHeight = 34;
 
 /// Tightest line pitch (line height / font size) that keeps the tashkeel of neighbouring lines apart.
 const double _minLineRatio = 1.6;
+
+/// Widest line pitch: the lines stay close together as one block, centred on a tall screen with the spare space above and below.
+const double _maxLineRatio = 2.05;
 
 final Map<String, double> _emCache = <String, double>{};
 
@@ -221,26 +225,8 @@ class MushafPageLayout extends StatelessWidget {
         final double fit = (byWidth < byHeight ? byWidth : byHeight).clamp(_minFont, _maxFont).toDouble();
         final double scale = fontScale.clamp(0.5, 2.5).toDouble();
         final double font = fit * scale;
-        bool reflow = scale > 1.001;
-        if (!reflow) {
-          // Printed lines only where they fit without a visible squeeze; otherwise the same words are poured again at the SAME size (page scrolls).
-          double widest = 0;
-          for (final List<_Item>? row in items) {
-            if (row == null || row.isEmpty) {
-              continue;
-            }
-            double em = (row.length - 1) * _gapEm;
-            for (final _Item it in row) {
-              em += it.em;
-            }
-            if (em > widest) {
-              widest = em;
-            }
-          }
-          if (widest * font > width * _maxPrintedSqueeze) {
-            reflow = true;
-          }
-        }
+        // At the default size (or smaller) the lines are ALWAYS the printed ones; only a larger text size pours the words again.
+        final bool reflow = scale > 1.001;
         final List<Widget> rows = reflow ? _reflowRows(context, items, width, font) : _printedRows(context, items, width, font, room);
         return SingleChildScrollView(
           controller: controller,
@@ -265,12 +251,12 @@ class MushafPageLayout extends StatelessWidget {
 
   /// The printed lines, one row each, sharing the page height evenly.
   List<Widget> _printedRows(BuildContext context, List<List<_Item>?> items, double width, double font, double room) {
-    final double lineH = (room / lines.length).clamp(font * _minLineRatio, font * 3.4).toDouble();
+    final double lineH = (room / lines.length).clamp(font * _minLineRatio, font * _maxLineRatio).toDouble();
     final List<Widget> rows = <Widget>[];
     for (int li = 0; li < lines.length; li++) {
       final MushafLine line = lines[li];
       if (line.kind == MushafLineKind.text) {
-        rows.add(SizedBox(height: lineH, child: _textLine(context, items[li]!, width, font, lineH, justifyAlways: false)));
+        rows.add(SizedBox(height: lineH, child: _textLine(context, items[li]!, width, font, lineH, justifyAlways: false, printed: true)));
       } else {
         rows.add(_specialRow(line, font, lineH));
       }
@@ -437,7 +423,7 @@ class MushafPageLayout extends StatelessWidget {
   Widget _specialRow(MushafLine line, double font, double lineH) {
     switch (line.kind) {
       case MushafLineKind.surahHeader:
-        return SizedBox(height: lineH, child: Center(child: MushafSurahBanner(name: surahName(line.surahId!), height: lineH * 0.86)));
+        return SizedBox(height: lineH, child: Center(child: MushafSurahBanner(name: surahName(line.surahId!), height: lineH * 0.98)));
       case MushafLineKind.basmala:
         return SizedBox(
           height: lineH,
@@ -464,7 +450,7 @@ class MushafPageLayout extends StatelessWidget {
     return Semantics(label: label, child: RubElHizbMark(size: size, hizb: part == 0 ? toArabicDigits(hizb) : null, opensJuz: juz));
   }
 
-  Widget _textLine(BuildContext context, List<_Item> row, double width, double font, double lineH, {required bool justifyAlways, double? maxStretch}) {
+  Widget _textLine(BuildContext context, List<_Item> row, double width, double font, double lineH, {required bool justifyAlways, double? maxStretch, bool printed = false}) {
     if (row.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -472,12 +458,20 @@ class MushafPageLayout extends StatelessWidget {
     for (final _Item it in row) {
       sum += it.em * font;
     }
-    final double natural = _gapEm * font;
+    final double natural = (printed ? _printedGapEm : _gapEm) * font;
     // Printed lines are justified; only a short closing line (end of a surah) keeps its natural spacing and is centred.
-    final bool justify = row.length > 1 && (justifyAlways || sum >= width * 0.6);
-    double gap = justify ? ((width - sum) / (row.length - 1)).clamp(natural * 0.5, double.infinity).toDouble() : natural;
+    // Pages 1 and 2 are centred in the printed mushaf.
+    final bool justify = row.length > 1 && (justifyAlways || (sum >= width * 0.6 && !(printed && page <= 2)));
+    double gap = justify ? ((width - sum) / (row.length - 1)).clamp(printed ? natural : natural * 0.5, double.infinity).toDouble() : natural;
     if (maxStretch != null && gap > natural * maxStretch) {
       gap = natural * maxStretch; // a short line is centred with decent gaps, not stretched across the page
+    }
+    double stretch = 1;
+    if (printed && justify) {
+      stretch = (width / (sum + (row.length - 1) * _printedEvenGapEm * font)).clamp(1.0, _maxStretchX).toDouble();
+      if (stretch > 1) {
+        gap = (width / stretch - sum) / (row.length - 1);
+      }
     }
     final List<Widget> children = <Widget>[];
     final double radius = math.min(lineH * 0.3, 16).toDouble();
@@ -524,10 +518,13 @@ class MushafPageLayout extends StatelessWidget {
       ));
       i = j + 1;
     }
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Row(textDirection: TextDirection.rtl, mainAxisSize: MainAxisSize.min, children: children),
-    );
+    final Widget line = Row(textDirection: TextDirection.rtl, mainAxisSize: MainAxisSize.min, children: children);
+    final double used = sum + (row.length - 1) * gap;
+    if (printed && (used > width + 0.01 || stretch > 1)) {
+      // Condense or widen horizontally only: the letters keep their height and the line keeps its words.
+      return SizedBox(width: width, height: lineH, child: FittedBox(fit: BoxFit.fill, child: SizedBox(width: used + 0.01, height: lineH, child: line)));
+    }
+    return FittedBox(fit: BoxFit.scaleDown, child: line);
   }
 }
 
@@ -647,12 +644,13 @@ class _MushafAyahMedallionState extends State<MushafAyahMedallion> with SingleTi
   Widget build(BuildContext context) {
     final bool wide = widget.number > 99;
     Color disc = MushafPalette.paperTop;
-    Color ink = MushafPalette.greenDeep;
+    Color? ink; // null: the rosette picks what reads on its disc (day and night)
     if (widget.done) {
       disc = MushafPalette.correct;
       ink = MushafPalette.white;
     } else if (widget.marked) {
       disc = MushafPalette.goldFoilHi;
+      ink = MushafPalette.greenDeep;
     } else if (widget.current) {
       disc = MushafPalette.paperBottom;
     }
@@ -664,6 +662,7 @@ class _MushafAyahMedallionState extends State<MushafAyahMedallion> with SingleTi
           numberColor: ink,
           haloColor: MushafPalette.current,
           halo: halo,
+          plain: AppDarkMode.isDark && !widget.done && !widget.marked,
         );
     final Widget core = widget.current && !reduceMotion(context)
         ? AnimatedBuilder(animation: _breath, builder: (BuildContext context, Widget? _) => rosette(0.02 + _breath.value))
