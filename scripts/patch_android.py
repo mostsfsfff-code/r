@@ -347,7 +347,7 @@ def main() -> int:
         if desugar_changed:
             changes.append("core library desugaring")
         if new_text != text:
-            path.write_text(new_text, encoding="utf-8")
+            path.write_text(new_text + "\n\nandroid {\n    packaging {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }\n}\n", encoding="utf-8")  # compressed native libs: a much smaller download
             print("----- final {0} -----".format(path))
             print(new_text)
             print("----- end -----")

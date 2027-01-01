@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show ByteData, FontLoader, rootBundle;
+import 'package:path_provider/path_provider.dart';
 
 /// The printed shapes of one ayah in the King Fahd Complex QCF4 page fonts: one glyph per word of the app's split (the kashida
 /// and the letter joins are inside the glyph), the ayah mark and, where a quarter begins, the hizb mark.
@@ -27,17 +31,72 @@ abstract final class MushafGlyphs {
   static double _upm = 2500;
 
   static String family(int font) => 'QCF${font.toString().padLeft(2, '0')}';
+
+  static const int _fontCount = 47;
+  static final Set<int> _used = <int>{};
+  static String? _dir;
+
+  /// False when the page fonts are neither on the phone nor in this APK (a LIGHT apk installed before any FULL one).
+  static bool ready = false;
+
+  static String _file(int n) => 'QCF4_Hafs_${'$n'.padLeft(2, '0')}_W.ttf';
+
+  /// The FULL apk carries the page fonts; they are copied ONCE to the app's own storage, which every later update keeps.
+  /// The LIGHT apk carries none and reads that copy.
+  static Future<void> _install() async {
+    final Directory dir = Directory('${(await getApplicationSupportDirectory()).path}/qcf');
+    await dir.create(recursive: true);
+    _dir = dir.path;
+    try {
+      for (int n = 1; n <= _fontCount; n++) {
+        final File file = File('${dir.path}/${_file(n)}');
+        if (await file.exists()) {
+          continue;
+        }
+        final ByteData data = await rootBundle.load('assets/fonts/qcf/${_file(n)}');
+        // never leave a half-written font under its final name
+        final File part = File('${file.path}.part');
+        await part.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
+        await part.rename(file.path);
+      }
+      ready = true;
+    } catch (e) {
+      debugPrint('mushaf fonts not installed: $e');
+    }
+  }
+
+  /// Registers a page font the first time a page needs it; the text repaints by itself when it arrives.
+  static void useFont(int n) {
+    if (!ready || !_used.add(n)) {
+      return;
+    }
+    final FontLoader loader = FontLoader(family(n))
+      ..addFont(File('$_dir/${_file(n)}').readAsBytes().then((List<int> b) => ByteData.sublistView(Uint8List.fromList(b))));
+    unawaited(loader.load().catchError((Object e) {
+      _used.remove(n);
+    }));
+  }
   static double em(num units) => units / _upm;
-  static AyahGlyphs? of(int ayahId) => _ayahs[ayahId];
+  static final Map<int, int> _fontOf = <int, int>{};
+
+  static AyahGlyphs? of(int ayahId) {
+    final int? font = _fontOf[ayahId];
+    if (font != null) {
+      useFont(font);
+    }
+    return _ayahs[ayahId];
+  }
 
   static Future<void> ensureLoaded() async {
     if (_ayahs.isNotEmpty) {
       return;
     }
+    await _install();
     final Map<String, Object?> root = json.decode(await rootBundle.loadString('assets/qcf_glyphs.json')) as Map<String, Object?>;
     _upm = (root['unitsPerEm']! as num).toDouble();
     (root['ayahs']! as Map<String, Object?>).forEach((String id, Object? raw) {
       final List<Object?> r = raw! as List<Object?>;
+      _fontOf[int.parse(id)] = r[0]! as int;
       _ayahs[int.parse(id)] = AyahGlyphs(
         family(r[0]! as int),
         (r[1]! as List<Object?>).cast<String>(),

@@ -257,6 +257,7 @@ jobs:
           mkdir -p dist/full dist/light
           rm -f assets/models/muaalem_q8.part*
           test -f assets/models/model_pack.json
+          rm -f assets/fonts/qcf/*.ttf   # installed on the phone by the FULL apk
           rm -rf build/flutter_assets
           flutter build apk --release --split-per-abi \
             --target-platform ${{ steps.abi.outputs.platforms }} \

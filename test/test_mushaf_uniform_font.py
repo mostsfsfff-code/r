@@ -33,14 +33,14 @@ class Printed(unittest.TestCase):
         self.assertGreater(sum(15.5 <= w <= 16.8 for w in full) / len(full), 0.95)
         self.assertLess(max(full), 17.5)
 
-    def test_the_fonts_are_shipped_and_declared(self):
+    def test_the_fonts_travel_in_the_full_apk_only(self):
         pubspec = read("pubspec.yaml")
+        self.assertIn("    - assets/fonts/qcf/\n", pubspec)
+        self.assertNotIn("family: QCF", pubspec)  # loaded from the phone's storage
         for n in range(1, 48):
-            f = f"assets/fonts/qcf/QCF4_Hafs_{n:02d}_W.ttf"
-            self.assertTrue(os.path.getsize(os.path.join(ROOT, f)) > 100_000, f)
-            self.assertIn(f"- family: QCF{n:02d}\n      fonts:\n        - asset: {f}", pubspec)
-        self.assertIn("assets/qcf_glyphs.json", pubspec)
-        self.assertIn("await MushafGlyphs.ensureLoaded();", read("lib/main.dart"))
+            self.assertTrue(os.path.getsize(os.path.join(ROOT, f"assets/fonts/qcf/QCF4_Hafs_{n:02d}_W.ttf")) > 100_000)
+        self.assertIn("rm -f assets/fonts/qcf/*.ttf", read(".github/workflows/main.yml"))
+        self.assertIn("await _install();", read("lib/core/data/qcf_glyphs.dart"))
 
     def test_the_size_does_not_read_the_words_or_the_text_setting(self):
         self.assertIn("final double byWidth = (width - 1) / _pageEm;", LAYOUT)

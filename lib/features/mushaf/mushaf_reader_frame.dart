@@ -73,6 +73,9 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
   /// Opacity of the two bars: the page stays readable through them.
   static const double _barAlpha = 0.66;
 
+  /// Reader frames alive (the recitation page opens over the reading page).
+  static int _open = 0;
+
   bool _chrome = true;
   bool _sizeOpen = false;
 
@@ -88,7 +91,6 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
 
   void _setChrome(bool show) {
     setState(() => _chrome = show);
-    unawaited(SystemChrome.setEnabledSystemUIMode(show ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky));
   }
 
   bool _onScroll(UserScrollNotification n) {
@@ -102,11 +104,17 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
   void initState() {
     super.initState();
     unawaited(ReaderPrefs.load());
+    // Android's own bars stay hidden for as long as a mushaf page is open: showing and hiding them on every tap resized the
+    // page and pushed it sideways. (A swipe from the edge still brings them up for a moment, over the page.)
+    _open++;
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
   }
 
   @override
   void dispose() {
-    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    if (--_open == 0) {
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    }
     super.dispose();
   }
 
@@ -128,8 +136,8 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
       _safeBottom = 0;
     }
     _compact = mq.orientation == Orientation.landscape && mq.size.height < 600;
-    _safeTop = math.max(_safeTop, mq.padding.top);
-    _safeBottom = math.max(_safeBottom, mq.padding.bottom);
+    _safeTop = _compact ? 0 : math.max(_safeTop, mq.padding.top);
+    _safeBottom = _compact ? 0 : math.max(_safeBottom, mq.padding.bottom);
     // The page box: the SAME in both states (bars shown or hidden). The bars float over it, they never push it.
     final double topPad = _safeTop * 0.6 + 4;
     final double bottomPad = _safeBottom * 0.5 + 4;
@@ -144,7 +152,7 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
               behavior: HitTestBehavior.translucent,
               onTap: _onPageTap,
               child: Padding(
-                padding: EdgeInsets.only(top: topPad, bottom: bottomPad, left: mq.padding.left, right: mq.padding.right),
+                padding: EdgeInsets.only(top: topPad, bottom: bottomPad),
                 child: NotificationListener<UserScrollNotification>(
                   onNotification: _onScroll,
                   child: ValueListenableBuilder<double>(

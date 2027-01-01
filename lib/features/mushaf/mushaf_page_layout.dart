@@ -158,6 +158,15 @@ class MushafPageLayout extends StatelessWidget {
   }
 
   Widget _page(BuildContext context, BoxConstraints box) {
+    if (!MushafGlyphs.ready) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text('خطوط المصحف غير مثبّتة. ثبّت النسخة الكاملة FULL مرة واحدة فوق التطبيق دون حذفه.',
+              textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'Tajawal', fontSize: 16, color: MushafPalette.ink)),
+        ),
+      );
+    }
     final double width = box.maxWidth - sidePadding * 2;
     final double height = box.maxHeight.isFinite ? box.maxHeight : 640;
     final List<List<_Item>?> items = <List<_Item>?>[
@@ -313,6 +322,11 @@ class MushafPageLayout extends StatelessWidget {
     ];
   }
 
+  String _fontFamily(int font) {
+    MushafGlyphs.useFont(font);
+    return MushafGlyphs.family(font);
+  }
+
   Widget _specialRow(MushafLine line, double font, double lineH) {
     switch (line.kind) {
       case MushafLineKind.surahHeader:
@@ -331,7 +345,7 @@ class MushafPageLayout extends StatelessWidget {
                 maxWidth: double.infinity,
                 child: MushafGlyphScope(
                   glyph: line.glyph,
-                  family: MushafGlyphs.family(line.font),
+                  family: _fontFamily(line.font),
                   fontSize: font,
                   width: MushafGlyphs.em(line.units) * font,
                   child: MushafWordText(color: MushafPalette.ink),
