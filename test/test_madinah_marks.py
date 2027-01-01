@@ -14,7 +14,7 @@ DB = read("lib/core/database/rafiq_database.dart")
 
 class MadinahMarks(unittest.TestCase):
     def test_display_sites_use_the_madinah_words(self):
-        for f in ("lib/features/memorize_engine/recitation_screen.dart", "lib/features/mushaf/surah_screen.dart"):
+        for f in ("lib/features/memorize_engine/recitation_screen.dart",):
             src = read(f)
             self.assertIn("splitAyahWordsForDisplay(a.text)", src, f)
             self.assertNotIn("splitAyahWords(a.text)", src, f)

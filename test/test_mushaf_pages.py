@@ -76,5 +76,5 @@ class Quarters(unittest.TestCase):
         self.assertIn("_Item.rub(seg.ayahId, g.quarter,", layout)
         self.assertIn("if (seg.from == 0 && g.quarter.isNotEmpty) {", layout)
         self.assertIn("flat[i].quarter &&", layout)  # never alone at the end of a line
-        for f in ("lib/features/mushaf/surah_screen.dart", "lib/features/memorize_engine/recitation_screen.dart"):
+        for f in ("lib/features/memorize_engine/recitation_screen.dart",):
             self.assertIn("quarterAt:", (pathlib.Path(__file__).resolve().parents[1] / f).read_text(encoding="utf-8"), f)

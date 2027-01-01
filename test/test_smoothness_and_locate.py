@@ -27,8 +27,8 @@ class Smooth(unittest.TestCase):
 
     def test_pages_are_their_own_layers_and_unchanged_pages_are_not_rebuilt(self):
         self.assertIn("RepaintBoundary(", LAYOUT)
-        self.assertIn("bool operator ==(Object other) =>", READ)
-        self.assertNotIn("TweenAnimationBuilder", READ)  # an Opacity fade made a full-page offscreen layer for every new page
+        self.assertIn("MushafPageImage(", READ)  # the reading page is painted once, ahead of the swipe
+        self.assertNotIn("TweenAnimationBuilder", READ)
 
     def test_snappy_page_physics_and_budgeted_prefetch(self):
         self.assertIn("stiffness: 140", PHYS)

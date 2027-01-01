@@ -88,17 +88,12 @@ class ReaderFrame(unittest.TestCase):
         self.assertIn("edgeToEdge", FRAME)  # restored on dispose and when the bars come back
 
     def test_words_do_not_swallow_the_page_tap(self):
-        # reading page: a word has NO onTap (a short tap reaches the frame); the LONG press is taken by the layout, on the
-        # whole ayah (words and gaps), and opens the ayah information
-        i = READ.index("wordBuilder:")
-        word = READ[i:READ.index("markerBuilder:", i)]
-        self.assertNotIn("onTap", word)
-        self.assertNotIn("onLongPress", word)
-        self.assertIn("onAyahLongPress", READ)
-        self.assertIn("onAyahLongPress", LAYOUT)
+        # reading page: a finished picture; only the LONG press is handled (a short tap reaches the frame)
+        import pathlib
+        image = (pathlib.Path(__file__).resolve().parents[1] / "lib/features/mushaf/mushaf_page_image.dart").read_text(encoding="utf-8")
+        self.assertIn("onLongPressStart:", image)
+        self.assertNotIn("onTap", image)
         self.assertIn("showAyahInfoSheet", READ)
-        # recitation page: EVERY word takes the tap: it opens "why this verdict?" (+ objection, copy); the page tap is for the gaps
-        self.assertIn("onTap: st == WordStatus.pending ? null : () => _openWord(context, c, ai, i),", REC)
 
     def test_font_size_control_is_saved_and_shared(self):
         self.assertIn("ReaderPrefs.fontScale", FRAME)

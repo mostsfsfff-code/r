@@ -33,7 +33,6 @@ abstract final class MushafGlyphs {
   static String family(int font) => 'QCF${font.toString().padLeft(2, '0')}';
 
   static const int _fontCount = 47;
-  static final Set<int> _used = <int>{};
   static String? _dir;
 
   /// False when the page fonts are neither on the phone nor in this APK (a LIGHT apk installed before any FULL one).
@@ -66,18 +65,26 @@ abstract final class MushafGlyphs {
   }
 
   /// Registers a page font the first time a page needs it; the text repaints by itself when it arrives.
-  static void useFont(int n) {
-    if (!ready || !_used.add(n)) {
-      return;
+  static void useFont(int n) => unawaited(fontReady(n));
+
+  static final Map<int, Future<void>> _loading = <int, Future<void>>{};
+
+  /// Completes when page font [n] can be painted with.
+  static Future<void> fontReady(int n) {
+    if (!ready) {
+      return Future<void>.value();
     }
-    final FontLoader loader = FontLoader(family(n))
-      ..addFont(File('$_dir/${_file(n)}').readAsBytes().then((List<int> b) => ByteData.sublistView(Uint8List.fromList(b))));
-    unawaited(loader.load().catchError((Object e) {
-      _used.remove(n);
-    }));
+    return _loading[n] ??= (FontLoader(family(n))..addFont(File('$_dir/${_file(n)}').readAsBytes().then((List<int> b) => ByteData.sublistView(Uint8List.fromList(b)))))
+        .load()
+        .catchError((Object e) {
+      _loading.remove(n);
+    });
   }
+
   static double em(num units) => units / _upm;
   static final Map<int, int> _fontOf = <int, int>{};
+
+  static int? fontOf(int ayahId) => _fontOf[ayahId];
 
   static AyahGlyphs? of(int ayahId) {
     final int? font = _fontOf[ayahId];

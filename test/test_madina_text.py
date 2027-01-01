@@ -108,7 +108,7 @@ class Wiring(unittest.TestCase):
             self.assertIn("MadinaText.fontFamily", s, p)
             self.assertNotIn("'UthmanicHafs'", s, p)                                                # never the Madinah font by name: only while the display text is loaded
         # the printed pages are drawn with the Complex's own page glyphs
-        for p in ("features/mushaf/surah_screen.dart", "features/memorize_engine/recitation_screen.dart"):
+        for p in ("features/memorize_engine/recitation_screen.dart",):
             self.assertIn("MushafWordText(", read("lib/" + p), p)
         self.assertIn("Text(ayahDisplayText(ayah.text)", read("lib/features/mushaf/surah_list.dart"))
         self.assertIn("Text(ayahDisplayText(ayah.text)", read("lib/features/mushaf/ayah_info_sheet.dart"))
