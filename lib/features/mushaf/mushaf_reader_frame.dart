@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 
 import '../../core/profile/reader_prefs.dart';
@@ -78,6 +79,24 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
   // The largest system insets ever seen: they stay when the status / navigation bars hide, so the page never jumps.
   double _safeTop = 0;
   double _safeBottom = 0;
+  Orientation? _orientation;
+
+  /// Phone on its side: slimmer bars, which also leave as soon as the page is scrolled.
+  bool _compact = false;
+  double get _barTop => _compact ? 36 : kReaderTopBar;
+  double get _barBottom => _compact ? 54 : kReaderBottomBar;
+
+  void _setChrome(bool show) {
+    setState(() => _chrome = show);
+    unawaited(SystemChrome.setEnabledSystemUIMode(show ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky));
+  }
+
+  bool _onScroll(UserScrollNotification n) {
+    if (_compact && _chrome && n.metrics.axis == Axis.vertical && n.direction != ScrollDirection.idle) {
+      _setChrome(false);
+    }
+    return false;
+  }
 
   @override
   void initState() {
@@ -96,19 +115,25 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
       setState(() => _sizeOpen = false);
       return;
     }
-    setState(() => _chrome = !_chrome);
-    unawaited(SystemChrome.setEnabledSystemUIMode(_chrome ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky));
+    _setChrome(!_chrome);
   }
 
   @override
   Widget build(BuildContext context) {
     final MediaQueryData mq = MediaQuery.of(context);
+    if (_orientation != mq.orientation) {
+      // the insets of the other orientation do not apply to this one
+      _orientation = mq.orientation;
+      _safeTop = 0;
+      _safeBottom = 0;
+    }
+    _compact = mq.orientation == Orientation.landscape && mq.size.height < 600;
     _safeTop = math.max(_safeTop, mq.padding.top);
     _safeBottom = math.max(_safeBottom, mq.padding.bottom);
     // The page box: the SAME in both states (bars shown or hidden). The bars float over it, they never push it.
     final double topPad = _safeTop * 0.6 + 4;
     final double bottomPad = _safeBottom * 0.5 + 4;
-    final double noteBottom = (_chrome ? _safeBottom + kReaderBottomBar : bottomPad) + 8;
+    final double noteBottom = (_chrome ? _safeBottom + _barBottom : bottomPad) + 8;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: (_chrome || AppDarkMode.isDark) ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: Stack(
@@ -119,10 +144,13 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
               behavior: HitTestBehavior.translucent,
               onTap: _onPageTap,
               child: Padding(
-                padding: EdgeInsets.only(top: topPad, bottom: bottomPad),
-                child: ValueListenableBuilder<double>(
-                  valueListenable: ReaderPrefs.fontScale,
-                  builder: (BuildContext context, double scale, Widget? _) => widget.pageBuilder(context, scale),
+                padding: EdgeInsets.only(top: topPad, bottom: bottomPad, left: mq.padding.left, right: mq.padding.right),
+                child: NotificationListener<UserScrollNotification>(
+                  onNotification: _onScroll,
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: ReaderPrefs.fontScale,
+                    builder: (BuildContext context, double scale, Widget? _) => widget.pageBuilder(context, scale),
+                  ),
                 ),
               ),
             ),
@@ -157,7 +185,7 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
           ),
           if (_chrome && _sizeOpen)
             Positioned(
-              top: _safeTop + kReaderTopBar + 8,
+              top: _safeTop + _barTop + 8,
               left: 12,
               right: 12,
               child: Align(
@@ -181,7 +209,7 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
 
   Widget _topBar() {
     return SizedBox(
-      height: _safeTop + kReaderTopBar,
+      height: _safeTop + _barTop,
       child: Stack(
         children: <Widget>[
           Positioned.fill(
@@ -210,9 +238,9 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
                       children: <Widget>[
                         FittedBox(
                           fit: BoxFit.scaleDown,
-                          child: Text('سورة ${widget.title}', maxLines: 1, style: const TextStyle(fontFamily: 'Amiri', fontSize: 21, height: 1.12, fontWeight: FontWeight.w700, color: MushafPalette.goldLight)),
+                          child: Text(_compact ? 'سورة ${widget.title} • ${widget.subtitle}' : 'سورة ${widget.title}', maxLines: 1, style: const TextStyle(fontFamily: 'Amiri', fontSize: 21, height: 1.12, fontWeight: FontWeight.w700, color: MushafPalette.goldLight)),
                         ),
-                        FittedBox(
+                        if (!_compact) FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(widget.subtitle, maxLines: 1, style: TextStyle(fontFamily: 'Tajawal', fontSize: 11.5, height: 1.2, fontWeight: FontWeight.w600, color: MushafPalette.goldLight.withValues(alpha: 0.82))),
                         ),
@@ -244,7 +272,7 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
 
   Widget _bottomBar() {
     return SizedBox(
-      height: _safeBottom + kReaderBottomBar,
+      height: _safeBottom + _barBottom,
       child: Stack(
         children: <Widget>[
           Positioned.fill(
@@ -259,7 +287,16 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
             ),
           ),
           const Positioned(left: 0, right: 0, top: 0, height: 5, child: CustomPaint(painter: MushafDoubleRulePainter(fromTop: true))),
-          Positioned.fill(child: Padding(padding: EdgeInsets.fromLTRB(10, 3, 10, _safeBottom), child: widget.bottom)),
+          Positioned.fill(child: Padding(padding: EdgeInsets.fromLTRB(10, 3, 10, _safeBottom), child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints box) {
+              if (!_compact) {
+                return widget.bottom;
+              }
+              // the same controls, drawn smaller
+              final double k = box.maxHeight / (kReaderBottomBar - 3);
+              return FittedBox(child: SizedBox(width: box.maxWidth / k, height: kReaderBottomBar - 3, child: widget.bottom));
+            },
+          ))),
         ],
       ),
     );

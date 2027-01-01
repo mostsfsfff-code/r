@@ -27,6 +27,7 @@ typedef MushafMarkerBuilder = Widget Function(BuildContext context, int ayahId, 
 const double _gapEm = 0.1;
 const double _minFont = 12;
 const double _maxFont = 34;
+const double _maxFontWide = 40;
 
 /// ONE font size for the whole mushaf: `width / _pageEm`. The QCF4 page fonts are drawn so that a full printed line is about 16 em
 /// wide (90% of all lines are within 15.9 .. 16.4), so a line only needs a hair of horizontal fitting to meet both margins.
@@ -176,9 +177,15 @@ class MushafPageLayout extends StatelessWidget {
       final double room = height - _footerHeight - 6;
       final double byWidth = (width - 1) / _pageEm;
       final double byHeight = room / (_printedLines * _minLineRatio);
-      final double font = (byWidth < byHeight ? byWidth : byHeight).clamp(_minFont, _maxFont).toDouble();
+      // A wide, short screen (phone on its side) keeps the page's shape and scrolls; it is never squeezed into the height.
+      final bool wide = box.maxWidth > height;
+      final double font = wide
+          ? byWidth.clamp(_minFont, _maxFontWide).toDouble()
+          : (byWidth < byHeight ? byWidth : byHeight).clamp(_minFont, _maxFont).toDouble();
+      // A line is never wider than the font draws it, so the letters are never stretched.
+      final double lineWidth = width < font * _pageEm + 1 ? width : font * _pageEm + 1;
       rows = <Widget>[
-        ..._printedRows(context, items, width, font, room),
+        ..._printedRows(context, items, lineWidth, font, wide ? double.infinity : room),
         SizedBox(height: _footerHeight, child: Center(child: MushafPagePill(number: page))),
       ];
     }
