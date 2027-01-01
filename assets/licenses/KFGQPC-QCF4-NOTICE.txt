@@ -1,0 +1,4 @@
+Page fonts assets/fonts/qcf/QCF4_Hafs_*.ttf and the glyph tables built from them (assets/qcf_glyphs.json, assets/mushaf_lines.json):
+QCF4 Hafs, Madinah Mushaf 1441 AH, calligraphy by Uthman Taha, King Fahd Glorious Quran Printing Complex (KFGQPC).
+Obtained from https://github.com/MohamadHajjRabee/quran-qcf4 (its JSON data: MIT licence, (c) 2026 Mohamad Hajj Rabee).
+The fonts remain the property of KFGQPC; respect the Complex's terms of use.

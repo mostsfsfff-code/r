@@ -13,7 +13,9 @@ def read(p):
 class WordSheetGate(unittest.TestCase):
     def test_an_unjudged_word_does_not_open_the_sheet(self):
         self.assertIn("onTap: st == WordStatus.pending ? null : () => _openWord(context, c, ai, i),", read("lib/features/memorize_engine/recitation_screen.dart"))
-        self.assertIn("onTap: st == WordStatus.pending ? null : () => unawaited(showWordSheet(", read("lib/features/memorize_guide/memorize_guide_screen.dart"))
+        guide = read("lib/features/memorize_guide/memorize_guide_screen.dart")
+        self.assertIn("onTap: st == WordStatus.pending ? null : () {", guide)
+        self.assertLess(guide.index("unawaited(_c.stopListening()); // the microphone"), guide.index("unawaited(showWordSheet("))
 
 
 class FastStart(unittest.TestCase):

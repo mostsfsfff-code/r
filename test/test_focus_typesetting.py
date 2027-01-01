@@ -111,8 +111,7 @@ class DartMatches(unittest.TestCase):
                        "double _focusFont(List<_Item> flat, double width, double height)",
                        "for (double f = 40; f >= 16; f -= 1)",
                        "final bool lone = words > 3 && ls.any((List<_Item> l) => l.where(_isWord).length < 2);",
-                       "_reflowRows(context, items, width, f, balanced: true)",
-                       "maxStretch: balanced ? 1.9 : null"):
+                       "_reflowRows(context, flat, width, f)"):
             self.assertIn(needle, LAYOUT)
 
 

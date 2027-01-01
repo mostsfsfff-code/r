@@ -5,9 +5,9 @@ import 'package:flutter/services.dart';
 
 import '../../core/data/mushaf_lines.dart';
 import '../../core/data/mushaf_pages.dart';
+import '../../core/data/qcf_glyphs.dart';
 import '../../core/tajweed/arabic_text.dart';
 import '../../core/theme/app_motion.dart';
-import '../../core/theme/dark_mode.dart';
 import '../../core/theme/mushaf_ornaments.dart';
 import '../../core/theme/mushaf_palette.dart';
 import '../../core/data/madina_text.dart';
@@ -17,105 +17,64 @@ const String mushafBasmala = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰ
 /// Words of an ayah (the app's own split), or null while they are not known yet.
 typedef MushafWordsOf = List<String>? Function(int ayahId);
 
-/// The widget of one word. It is drawn inside a box of exactly the word's measured width, so it must not size itself.
+/// The widget of one word: it draws the printed glyph found in [MushafGlyphScope]; [text] is the word in letters.
 typedef MushafWordBuilder = Widget Function(BuildContext context, int ayahId, int index, String text, double fontSize);
 
-/// The ayah-end medallion, [size] x [size] (1.5x wider for three-digit numbers).
+/// The ayah mark, [size] wide.
 typedef MushafMarkerBuilder = Widget Function(BuildContext context, int ayahId, double size);
 
-const double _gapEm = 0.16;
-
-/// The smallest gap between two words of a PRINTED line (the printed mushaf sets them close).
-const double _printedGapEm = 0.06;
-/// A justified printed line with wide gaps is widened horizontally (the printed mushaf stretches letters, not spaces), up to [_maxStretchX].
-const double _printedEvenGapEm = 0.22;
-const double _maxStretchX = 1.15;
-const double _markerEm = 1.1;
-const double _markerEmWide = 1.6;
-
-/// Width (in em) of the rub' al-hizb mark printed before the first word of a quarter's first ayah.
-const double _rubEm = 1.5;
+/// Gap between words of a re-poured (focus view) line; printed lines have none: the spacing is inside the glyphs.
+const double _gapEm = 0.1;
 const double _minFont = 12;
-const double _maxFont = 30;
+const double _maxFont = 34;
 
-/// ONE font size for the whole mushaf: `width / _pageEm` on EVERY page. A printed line is NEVER broken differently from the Madinah mushaf: a line
-/// wider than the page is condensed horizontally (same height), a narrower one is justified. 18 em keeps about 95% of the printed lines uncondensed
-/// (tools/mushaf_line_widths.py measures it).
-const double _pageEm = 18.0;
+/// ONE font size for the whole mushaf: `width / _pageEm`. The QCF4 page fonts are drawn so that a full printed line is about 16 em
+/// wide (90% of all lines are within 15.9 .. 16.4), so a line only needs a hair of horizontal fitting to meet both margins.
+const double _pageEm = 16.4;
+
+/// A printed line at least this wide is a full line (fitted to both margins); a narrower one is centred, as printed.
+const double _fullLineEm = 14;
 
 /// The printed page has 15 lines: the height limit uses 15 on every page (pages 1-2 have fewer lines) so the size cannot depend on the page.
 const int _printedLines = 15;
 const double _footerHeight = 34;
 
-/// Tightest line pitch (line height / font size) that keeps the tashkeel of neighbouring lines apart.
+/// Tightest and widest line pitch (line height / font size).
 const double _minLineRatio = 1.6;
-
-/// Widest line pitch: the lines stay close together as one block, centred on a tall screen with the spare space above and below.
-const double _maxLineRatio = 2.05;
-
-final Map<String, double> _emCache = <String, double>{};
-
-/// Width of [text] in the Madinah-mushaf font (UthmanicHafs) at font size 1 (text width is linear in font size).
-double _wordEm(String text) {
-  final double? hit = _emCache[text];
-  if (hit != null) {
-    return hit;
-  }
-  final TextPainter tp = TextPainter(
-    text: TextSpan(text: text, style: TextStyle(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight, fontSize: 100)),
-    textDirection: TextDirection.rtl,
-    maxLines: 1,
-  )..layout();
-  final double em = tp.width / 100;
-  tp.dispose();
-  if (_emCache.length > 12000) {
-    _emCache.clear();
-  }
-  _emCache[text] = em;
-  return em;
-}
-
-/// Measures [text] ahead of time (fills the cache the page layout reads), so the first layout of a page is quick.
-double measureMushafWord(String text) => _wordEm(text);
-
-double _markerWidthEm(int ayahNumber) => ayahNumber > 99 ? _markerEmWide : _markerEm;
+const double _maxLineRatio = 1.95;
 
 class _Item {
-  const _Item.word(this.ayahId, this.index, this.text, this.em)
+  const _Item.word(this.ayahId, this.index, this.text, this.glyph, this.family, this.em)
       : marker = false,
-        quarter = 0;
+        quarter = false;
 
-  /// The rub' al-hizb mark of quarter [quarter] (1..240), placed before the first word of the ayah [ayahId].
-  const _Item.rub(this.ayahId, this.quarter)
+  /// The printed hizb mark, placed before the first word of the ayah [ayahId].
+  const _Item.rub(this.ayahId, this.glyph, this.family, this.em)
       : marker = false,
+        quarter = true,
         index = -1,
-        text = '',
-        em = _rubEm;
+        text = '';
 
-  _Item.marker(this.ayahId)
+  const _Item.marker(this.ayahId, this.glyph, this.family, this.em)
       : marker = true,
-        quarter = 0,
+        quarter = false,
         index = -1,
-        text = '',
-        em = _markerWidthEm(ayahId % 1000);
+        text = '';
 
   final bool marker;
-
-  /// > 0 for a rub' al-hizb mark (the quarter number), 0 for words and ayah-end medallions.
-  final int quarter;
+  final bool quarter;
   final int ayahId;
   final int index;
   final String text;
+  final String glyph;
+  final String family;
   final double em;
 }
 
-/// One printed page of the Madinah mushaf, laid out like the book: the 15 lines are exactly the printed lines, each line is
-/// justified to the full width of the page (the words are spread evenly; short closing lines stay centred), the font size
-/// is the SAME on every page (`width / _pageEm`, also capped by the height of 15 lines), and the lines share the page height evenly.
-/// The result depends ONLY on the box it is given and on [fontScale], so the reading page and the recitation page,
-/// given the same box, lay the page out identically.
-/// [fontScale] <= 1 keeps the printed lines at a smaller size; above 1 the words are re-flowed into more lines at the
-/// larger size (the page then scrolls). Every word is its own widget, so the caller can colour and tap words.
+/// One printed page of the Madinah mushaf, drawn with the King Fahd Complex's own glyphs: the 15 lines are exactly the printed
+/// lines, at ONE size on every page. The page depends ONLY on the box it is given, never on the reader's or the phone's text
+/// size, so a line can never be broken differently from the book. Every word is its own widget, so the caller can colour and
+/// tap words.
 /// A long press anywhere on an ayah (on its words AND on the gaps between them) reports that ayah through
 /// [onAyahLongPress]; the ayah in [highlightAyahId] is shaded as ONE continuous band from its first word to its end
 /// medallion, through every line it spans.
@@ -144,7 +103,7 @@ class MushafPageLayout extends StatelessWidget {
 
   /// "Focus" view (guided memorization): [lines] hold ONLY the chosen ayat (one entry per ayah); they are poured into lines of the
   /// screen width at the LARGEST size that fills the box (the page then scrolls only if the passage is too long), instead of the
-  /// printed page. [fontScale] is then relative to that fill size (1.0 = fill).
+  /// printed page. [fontScale] applies to this view only (1.0 = fill).
   final bool focus;
 
   final int page;
@@ -156,7 +115,7 @@ class MushafPageLayout extends StatelessWidget {
   final ScrollController? controller;
   final double sidePadding;
 
-  /// The reader's text size (see [ReaderPrefs]); 1.0 = fitted to the screen width.
+  /// The reader's text size in the focus view (see [ReaderPrefs]). The printed page ignores it.
   final double fontScale;
 
   /// Ayah id (surah * 1000 + ayah) shaded as one continuous band, and the colour of the band.
@@ -170,20 +129,18 @@ class MushafPageLayout extends StatelessWidget {
     final List<_Item> items = <_Item>[];
     for (final MushafSegment seg in line.segments) {
       final List<String>? words = wordsOf(seg.ayahId);
-      if (words == null) {
+      final AyahGlyphs? g = MushafGlyphs.of(seg.ayahId);
+      if (words == null || g == null) {
         continue;
       }
-      if (seg.from == 0) {
-        final int? q = quarterAt?.call(seg.ayahId);
-        if (q != null) {
-          items.add(_Item.rub(seg.ayahId, q));
-        }
+      if (seg.from == 0 && g.quarter.isNotEmpty) {
+        items.add(_Item.rub(seg.ayahId, g.quarter, g.family, g.quarterWidth));
       }
-      for (int i = seg.from; i < seg.to && i < words.length; i++) {
-        items.add(_Item.word(seg.ayahId, i, words[i], _wordEm(words[i])));
+      for (int i = seg.from; i < seg.to && i < words.length && i < g.words.length; i++) {
+        items.add(_Item.word(seg.ayahId, i, words[i], g.words[i], g.family, g.widths[i]));
       }
-      if (seg.to >= words.length) {
-        items.add(_Item.marker(seg.ayahId));
+      if (seg.to >= g.words.length) {
+        items.add(_Item.marker(seg.ayahId, g.mark, g.family, g.markWidth));
       }
     }
     return items;
@@ -191,60 +148,48 @@ class MushafPageLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Its own layer: while the pages slide past, the page is moved as a picture and is not painted again.
-    return RepaintBoundary(
-      child: LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints box) {
-        final double width = box.maxWidth - sidePadding * 2;
-        final double height = box.maxHeight.isFinite ? box.maxHeight : 640;
-        final List<List<_Item>?> items = <List<_Item>?>[
-          for (final MushafLine l in lines) l.kind == MushafLineKind.text ? _itemsOf(l) : null,
-        ];
-        if (focus) {
-          final List<_Item> flat = <_Item>[
-            for (final List<_Item>? row in items)
-              if (row != null) ...row,
-          ];
-          final double base = _focusFont(flat, width, height);
-          final double f = (base * fontScale.clamp(0.5, 2.5)).clamp(14.0, 72.0).toDouble();
-          return SingleChildScrollView(
-            controller: controller,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: height),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: sidePadding),
-                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: _reflowRows(context, items, width, f, balanced: true)),
-              ),
-            ),
-          );
-        }
-        // The same size on every page: it depends ONLY on the box (width, and height when the screen is too short for 15 lines), never on the words.
-        final double room = height - _footerHeight - 6;
-        final double byWidth = (width - 1) / _pageEm;
-        final double byHeight = room / (_printedLines * _minLineRatio);
-        final double fit = (byWidth < byHeight ? byWidth : byHeight).clamp(_minFont, _maxFont).toDouble();
-        final double scale = fontScale.clamp(0.5, 2.5).toDouble();
-        final double font = fit * scale;
-        // At the default size (or smaller) the lines are ALWAYS the printed ones; only a larger text size pours the words again.
-        final bool reflow = scale > 1.001;
-        final List<Widget> rows = reflow ? _reflowRows(context, items, width, font) : _printedRows(context, items, width, font, room);
-        return SingleChildScrollView(
-          controller: controller,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: height),
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: sidePadding),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: <Widget>[
-                  ...rows,
-                  SizedBox(height: _footerHeight, child: Center(child: MushafPagePill(number: page))),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+    // The phone's font size and bold-text settings must not reshape a printed page.
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling, boldText: false),
+      // Its own layer: while the pages slide past, the page is moved as a picture and is not painted again.
+      child: RepaintBoundary(child: LayoutBuilder(builder: _page)),
+    );
+  }
+
+  Widget _page(BuildContext context, BoxConstraints box) {
+    final double width = box.maxWidth - sidePadding * 2;
+    final double height = box.maxHeight.isFinite ? box.maxHeight : 640;
+    final List<List<_Item>?> items = <List<_Item>?>[
+      for (final MushafLine l in lines) l.kind == MushafLineKind.text ? _itemsOf(l) : null,
+    ];
+    final List<Widget> rows;
+    if (focus) {
+      final List<_Item> flat = <_Item>[
+        for (final List<_Item>? row in items)
+          if (row != null) ...row,
+      ];
+      final double base = _focusFont(flat, width, height);
+      final double f = (base * fontScale.clamp(0.5, 2.5)).clamp(14.0, 72.0).toDouble();
+      rows = _reflowRows(context, flat, width, f);
+    } else {
+      // The same size on every page: it depends ONLY on the box (width, and height when the screen is too short for 15 lines).
+      final double room = height - _footerHeight - 6;
+      final double byWidth = (width - 1) / _pageEm;
+      final double byHeight = room / (_printedLines * _minLineRatio);
+      final double font = (byWidth < byHeight ? byWidth : byHeight).clamp(_minFont, _maxFont).toDouble();
+      rows = <Widget>[
+        ..._printedRows(context, items, width, font, room),
+        SizedBox(height: _footerHeight, child: Center(child: MushafPagePill(number: page))),
+      ];
+    }
+    return SingleChildScrollView(
+      controller: controller,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: height),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: sidePadding),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: rows),
+        ),
       ),
     );
   }
@@ -256,7 +201,7 @@ class MushafPageLayout extends StatelessWidget {
     for (int li = 0; li < lines.length; li++) {
       final MushafLine line = lines[li];
       if (line.kind == MushafLineKind.text) {
-        rows.add(SizedBox(height: lineH, child: _textLine(context, items[li]!, width, font, lineH, justifyAlways: false, printed: true)));
+        rows.add(SizedBox(height: lineH, child: _textLine(context, items[li]!, width, font, lineH, printed: true)));
       } else {
         rows.add(_specialRow(line, font, lineH));
       }
@@ -264,14 +209,13 @@ class MushafPageLayout extends StatelessWidget {
     return rows;
   }
 
-  /// Larger text: the words between two banners are poured again into lines of the screen width.
-  /// A word with what is glued to it on its line: the rub' al-hizb mark in front, the ayah medallion behind.
+  /// A word with what is glued to it on its line: the hizb mark in front, the ayah mark behind.
   List<List<_Item>> _units(List<_Item> flat) {
     final List<List<_Item>> units = <List<_Item>>[];
     int i = 0;
     while (i < flat.length) {
       int take = 1;
-      if (flat[i].quarter > 0 && i + 1 < flat.length) {
+      if (flat[i].quarter && i + 1 < flat.length) {
         take = 2;
       }
       if (!flat[i + take - 1].marker && i + take < flat.length && flat[i + take].marker) {
@@ -283,7 +227,7 @@ class MushafPageLayout extends StatelessWidget {
     return units;
   }
 
-  static bool _isWord(_Item it) => !it.marker && it.quarter == 0;
+  static bool _isWord(_Item it) => !it.marker && !it.quarter;
 
   /// Breaks a passage into lines with the LEAST raggedness (every line about as full as the others) instead of filling each line
   /// greedily: no line with a lone word, no short line hanging under a long one. A lone word is allowed only when nothing else fits.
@@ -354,70 +298,12 @@ class MushafPageLayout extends StatelessWidget {
     return haveFits ? fits : 16;
   }
 
-  List<Widget> _reflowRows(BuildContext context, List<List<_Item>?> items, double width, double font, {bool balanced = false}) {
+  /// The focus view: the passage poured into balanced lines.
+  List<Widget> _reflowRows(BuildContext context, List<_Item> flat, double width, double font) {
     final double lineH = font * 1.95;
-    final List<Widget> rows = <Widget>[];
-    final List<_Item> block = <_Item>[];
-    void flush() {
-      if (block.isEmpty) {
-        return;
-      }
-      final List<List<_Item>> wrapped = balanced ? _wrapBalanced(block, width, font) : _wrap(block, width, font);
-      for (int i = 0; i < wrapped.length; i++) {
-        rows.add(SizedBox(height: lineH, child: _textLine(context, wrapped[i], width, font, lineH, justifyAlways: i < wrapped.length - 1, maxStretch: balanced ? 1.9 : null)));
-      }
-      block.clear();
-    }
-
-    for (int li = 0; li < lines.length; li++) {
-      final MushafLine line = lines[li];
-      if (line.kind == MushafLineKind.text) {
-        block.addAll(items[li]!);
-      } else {
-        flush();
-        rows.add(_specialRow(line, font, font * 2.1));
-      }
-    }
-    flush();
-    return rows;
-  }
-
-  /// Greedy line breaking; an ayah-end medallion always stays on the line of the word before it.
-  List<List<_Item>> _wrap(List<_Item> flat, double width, double font) {
-    final double natural = _gapEm * font;
-    final List<List<_Item>> out = <List<_Item>>[];
-    List<_Item> cur = <_Item>[];
-    double used = 0;
-    int i = 0;
-    while (i < flat.length) {
-      int take = 1;
-      double w = flat[i].em * font;
-      // the rub' al-hizb mark never ends a line: it travels with the word it opens
-      if (flat[i].quarter > 0 && i + 1 < flat.length) {
-        w += natural + flat[i + 1].em * font;
-        take = 2;
-      }
-      if (!flat[i + take - 1].marker && i + take < flat.length && flat[i + take].marker) {
-        w += natural + flat[i + take].em * font;
-        take++;
-      }
-      double add = cur.isEmpty ? w : natural + w;
-      if (cur.isNotEmpty && used + add > width) {
-        out.add(cur);
-        cur = <_Item>[];
-        used = 0;
-        add = w;
-      }
-      for (int k = 0; k < take; k++) {
-        cur.add(flat[i + k]);
-      }
-      used += add;
-      i += take;
-    }
-    if (cur.isNotEmpty) {
-      out.add(cur);
-    }
-    return out;
+    return <Widget>[
+      for (final List<_Item> row in _wrapBalanced(flat, width, font)) SizedBox(height: lineH, child: _textLine(context, row, width, font, lineH, printed: false)),
+    ];
   }
 
   Widget _specialRow(MushafLine line, double font, double lineH) {
@@ -428,9 +314,22 @@ class MushafPageLayout extends StatelessWidget {
         return SizedBox(
           height: lineH,
           child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(MadinaText.basmala, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight, fontSize: font * 1.1, height: 1.5, color: MushafPalette.ink)),
+            child: Semantics(
+              label: MadinaText.basmala,
+              excludeSemantics: true,
+              child: OverflowBox(
+                minWidth: 0,
+                minHeight: 0,
+                maxHeight: double.infinity,
+                maxWidth: double.infinity,
+                child: MushafGlyphScope(
+                  glyph: line.glyph,
+                  family: MushafGlyphs.family(line.font),
+                  fontSize: font,
+                  width: MushafGlyphs.em(line.units) * font,
+                  child: MushafWordText(color: MushafPalette.ink),
+                ),
+              ),
             ),
           ),
         );
@@ -439,40 +338,34 @@ class MushafPageLayout extends StatelessWidget {
     }
   }
 
-  /// The rub' al-hizb mark with a spoken label: the hizb number inside it when the quarter opens a hizb.
-  Widget _rubMark(int quarter, double size) {
+  /// The printed hizb mark with a spoken label.
+  Widget _rubMark(_Item it) {
+    final int quarter = quarterAt?.call(it.ayahId) ?? 0;
+    final Widget mark = MushafWordText(color: MushafPalette.goldDark);
+    if (quarter == 0) {
+      return mark;
+    }
     final int hizb = MushafPages.hizbOfQuarter(quarter);
     final int part = MushafPages.partOfQuarter(quarter);
     final bool juz = MushafPages.opensJuz(quarter);
     final String label = part == 0
         ? 'بداية الحزب ${toArabicDigits(hizb)}${juz ? ' وبداية الجزء ${toArabicDigits((quarter - 1) ~/ 8 + 1)}' : ''}'
         : (part == 1 ? 'ربع الحزب ${toArabicDigits(hizb)}' : (part == 2 ? 'نصف الحزب ${toArabicDigits(hizb)}' : 'ثلاثة أرباع الحزب ${toArabicDigits(hizb)}'));
-    return Semantics(label: label, child: RubElHizbMark(size: size, hizb: part == 0 ? toArabicDigits(hizb) : null, opensJuz: juz));
+    return Semantics(label: label, excludeSemantics: true, child: mark);
   }
 
-  Widget _textLine(BuildContext context, List<_Item> row, double width, double font, double lineH, {required bool justifyAlways, double? maxStretch, bool printed = false}) {
+  Widget _textLine(BuildContext context, List<_Item> row, double width, double font, double lineH, {required bool printed}) {
     if (row.isEmpty) {
       return const SizedBox.shrink();
     }
-    double sum = 0;
+    double em = 0;
     for (final _Item it in row) {
-      sum += it.em * font;
+      em += it.em;
     }
-    final double natural = (printed ? _printedGapEm : _gapEm) * font;
-    // Printed lines are justified; only a short closing line (end of a surah) keeps its natural spacing and is centred.
-    // Pages 1 and 2 are centred in the printed mushaf.
-    final bool justify = row.length > 1 && (justifyAlways || (sum >= width * 0.6 && !(printed && page <= 2)));
-    double gap = justify ? ((width - sum) / (row.length - 1)).clamp(printed ? natural : natural * 0.5, double.infinity).toDouble() : natural;
-    if (maxStretch != null && gap > natural * maxStretch) {
-      gap = natural * maxStretch; // a short line is centred with decent gaps, not stretched across the page
-    }
-    double stretch = 1;
-    if (printed && justify) {
-      stretch = (width / (sum + (row.length - 1) * _printedEvenGapEm * font)).clamp(1.0, _maxStretchX).toDouble();
-      if (stretch > 1) {
-        gap = (width / stretch - sum) / (row.length - 1);
-      }
-    }
+    final double gap = printed ? 0 : _gapEm * font;
+    final double used = em * font + (row.length - 1) * gap;
+    // Pages 1 and 2 are centred in the printed mushaf, and so is the short closing line of a surah.
+    final bool full = printed && page > 2 && em >= _fullLineEm;
     final List<Widget> children = <Widget>[];
     final double radius = math.min(lineH * 0.3, 16).toDouble();
     int i = 0;
@@ -499,10 +392,23 @@ class MushafPageLayout extends StatelessWidget {
         cells.add(SizedBox(
           width: it.em * font,
           height: lineH,
-          child: Center(
-            child: it.marker
-                ? markerBuilder(context, it.ayahId, font * _markerEm)
-                : (it.quarter > 0 ? _rubMark(it.quarter, font * _rubEm * 0.95) : FittedBox(fit: BoxFit.scaleDown, child: wordBuilder(context, it.ayahId, it.index, it.text, font))),
+          // The glyph keeps its printed size: tashkeel may reach past the line box, as on paper.
+          child: OverflowBox(
+            minWidth: 0,
+            minHeight: 0,
+            maxHeight: double.infinity,
+            maxWidth: double.infinity,
+            child: MushafGlyphScope(
+              glyph: it.glyph,
+              family: it.family,
+              fontSize: font,
+              width: it.em * font,
+              child: Builder(
+                builder: (BuildContext context) => it.marker
+                    ? markerBuilder(context, it.ayahId, it.em * font)
+                    : (it.quarter ? _rubMark(it) : wordBuilder(context, it.ayahId, it.index, it.text, font)),
+              ),
+            ),
           ),
         ));
       }
@@ -519,9 +425,8 @@ class MushafPageLayout extends StatelessWidget {
       i = j + 1;
     }
     final Widget line = Row(textDirection: TextDirection.rtl, mainAxisSize: MainAxisSize.min, children: children);
-    final double used = sum + (row.length - 1) * gap;
-    if (printed && (used > width + 0.01 || stretch > 1)) {
-      // Condense or widen horizontally only: the letters keep their height and the line keeps its words.
+    if (full) {
+      // Both margins: a horizontal fit of a few percent at most.
       return SizedBox(width: width, height: lineH, child: FittedBox(fit: BoxFit.fill, child: SizedBox(width: used + 0.01, height: lineH, child: line)));
     }
     return FittedBox(fit: BoxFit.scaleDown, child: line);
@@ -590,9 +495,8 @@ class MushafSurahBanner extends StatelessWidget {
   Widget build(BuildContext context) => SurahTitleBand(name: name, height: height);
 }
 
-/// The ayah-end medallion: a gold-leaf rosette with the number on a cream disc. Width = [size] (1.45x for three-digit
-/// numbers), height = [size]. [current] is the ayah being recited (a soft ring breathes around it), [done] a finished
-/// ayah (green disc), [marked] a search result / chosen ayah.
+/// The printed ayah mark of the page font; [size] is its width. [current] is the ayah being recited (a soft ring breathes
+/// around it), [done] a finished ayah (green), [marked] a search result / chosen ayah.
 class MushafAyahMedallion extends StatefulWidget {
   const MushafAyahMedallion({super.key, required this.number, required this.size, this.current = false, this.done = false, this.marked = false, this.isEnd = false});
 
@@ -642,27 +546,19 @@ class _MushafAyahMedallionState extends State<MushafAyahMedallion> with SingleTi
 
   @override
   Widget build(BuildContext context) {
-    final bool wide = widget.number > 99;
-    Color disc = MushafPalette.paperTop;
-    Color? ink; // null: the rosette picks what reads on its disc (day and night)
-    if (widget.done) {
-      disc = MushafPalette.correct;
-      ink = MushafPalette.white;
-    } else if (widget.marked) {
-      disc = MushafPalette.goldFoilHi;
-      ink = MushafPalette.greenDeep;
-    } else if (widget.current) {
-      disc = MushafPalette.paperBottom;
-    }
-    Widget rosette(double halo) => AyahRosette(
-          label: toArabicDigits(widget.number),
-          height: widget.size,
-          wide: wide,
-          disc: disc,
-          numberColor: ink,
-          haloColor: MushafPalette.current,
-          halo: halo,
-          plain: AppDarkMode.isDark && !widget.done && !widget.marked,
+    final MushafGlyphScope scope = MushafGlyphScope.maybeOf(context)!;
+    final Color ink = widget.done
+        ? MushafPalette.correct
+        : (widget.current ? MushafPalette.current : MushafPalette.ayahMark);
+    // [halo] is the breathing ring of the ayah being recited.
+    Widget rosette(double halo) => DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: widget.marked
+                ? MushafPalette.gold.withValues(alpha: 0.45)
+                : MushafPalette.current.withValues(alpha: halo <= 0 ? 0 : 0.14 + 0.16 * (1 - (halo % 1))),
+          ),
+          child: Semantics(label: 'آية ${toArabicDigits(widget.number)}', excludeSemantics: true, child: scope.text(ink)),
         );
     final Widget core = widget.current && !reduceMotion(context)
         ? AnimatedBuilder(animation: _breath, builder: (BuildContext context, Widget? _) => rosette(0.02 + _breath.value))

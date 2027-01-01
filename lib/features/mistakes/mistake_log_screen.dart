@@ -347,7 +347,7 @@ class _Empty extends StatelessWidget {
           children: <Widget>[
             Icon(Icons.fact_check_outlined, size: 56, color: MushafPalette.goldDark),
             SizedBox(height: 14),
-            Text('لا أخطاء مسجّلة بعد', style: TextStyle(fontFamily: 'Amiri', fontSize: 24, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
+            Text('لا أخطاء مسجّلة بعد', style: TextStyle(fontFamily: 'Amiri', fontSize: 24, fontWeight: FontWeight.w700, color: MushafPalette.heading)),
             SizedBox(height: 8),
             Text(
               'اقرأ بصوتك وسيجمع رَفِيق هنا كل ما يحتاج مراجعة، مرتّبًا بالسورة والصفحة.',

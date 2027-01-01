@@ -142,7 +142,7 @@ class _FeedbackCenterScreenState extends State<FeedbackCenterScreen> {
             children: <Widget>[
               Icon(Icons.fact_check_outlined, size: 56, color: MushafPalette.goldDark),
               const SizedBox(height: 14),
-              Text('لا توجد اعتراضات بعد', style: TextStyle(fontFamily: 'Tajawal', fontSize: 18, fontWeight: FontWeight.w800, color: MushafPalette.greenDeep)),
+              Text('لا توجد اعتراضات بعد', style: TextStyle(fontFamily: 'Tajawal', fontSize: 18, fontWeight: FontWeight.w800, color: MushafPalette.heading)),
               const SizedBox(height: 8),
               Text('أثناء التلاوة اضغط على أي كلمة لتعرف لماذا حُكم عليها بما حُكم، ثم اضغط «اعترض» إن لم توافق. يُحفظ تسجيل الآية تلقائيًا.', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Tajawal', fontSize: 14.5, height: 1.7, color: MushafPalette.mutedInk)),
             ],

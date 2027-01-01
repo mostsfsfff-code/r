@@ -46,9 +46,9 @@ class _Picker extends ConsumerWidget {
           children: <Widget>[
             const SizedBox(height: 10),
             Container(width: 44, height: 4, decoration: BoxDecoration(color: MushafPalette.goldDark.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(4))),
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(vertical: 10),
-              child: Text('فهرس المصحف والبحث', style: TextStyle(fontFamily: 'Amiri', fontSize: 26, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
+              child: Text('فهرس المصحف والبحث', style: TextStyle(fontFamily: 'Amiri', fontSize: 26, fontWeight: FontWeight.w700, color: MushafPalette.heading)),
             ),
             Expanded(
               child: items.when(

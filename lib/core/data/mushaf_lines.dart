@@ -21,22 +21,33 @@ class MushafSegment {
 class MushafLine {
   const MushafLine.header(this.surahId)
       : kind = MushafLineKind.surahHeader,
+        font = 0,
+        glyph = '',
+        units = 0,
         segments = const <MushafSegment>[];
-  const MushafLine.basmala()
+  const MushafLine.basmala(this.font, this.glyph, this.units)
       : kind = MushafLineKind.basmala,
         surahId = null,
         segments = const <MushafSegment>[];
   const MushafLine.text(this.segments)
       : kind = MushafLineKind.text,
+        font = 0,
+        glyph = '',
+        units = 0,
         surahId = null;
 
   final MushafLineKind kind;
   final int? surahId;
+
+  /// The printed basmala: its page font, glyph and advance (font units).
+  final int font;
+  final String glyph;
+  final int units;
   final List<MushafSegment> segments;
 }
 
 /// The exact line breaks of the Madinah mushaf: 604 pages, 15 lines each (assets/mushaf_lines.json, built by
-/// tools/build_mushaf_lines.py from the 1441H print; geometry only, the text is the app's own).
+/// tools/build_mushaf_lines.py from the King Fahd Complex QCF4 fonts, 1441H print).
 class MushafLines {
   MushafLines._(this._pages);
 
@@ -53,7 +64,7 @@ class MushafLines {
         if (kind == 'h') {
           lines.add(MushafLine.header(row[1]! as int));
         } else if (kind == 'b') {
-          lines.add(const MushafLine.basmala());
+          lines.add(MushafLine.basmala(row[1]! as int, row[2]! as String, row[3]! as int));
         } else {
           lines.add(MushafLine.text(<MushafSegment>[
             for (final Object? s in row[1]! as List<Object?>)

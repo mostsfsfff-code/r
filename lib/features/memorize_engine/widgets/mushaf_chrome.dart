@@ -411,7 +411,7 @@ void showRecitationSettings(BuildContext context, RecitationSessionController co
                 children: <Widget>[
                   Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(color: MushafPalette.goldDark.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(4)))),
                   const SizedBox(height: 14),
-                  const Text('إعدادات التلاوة', style: TextStyle(fontFamily: 'Amiri', fontSize: 24, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
+                  Text('إعدادات التلاوة', style: TextStyle(fontFamily: 'Amiri', fontSize: 24, fontWeight: FontWeight.w700, color: MushafPalette.heading)),
                   const SizedBox(height: 6),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,

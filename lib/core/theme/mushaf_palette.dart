@@ -9,6 +9,10 @@ import 'dark_mode.dart';
 class MushafPalette {
   static Color get paperTop => AppDarkMode.pick(const Color(0xFFFAEFC9), const Color(0xFF000000));
   static Color get paperBottom => AppDarkMode.pick(const Color(0xFFF1DDA3), const Color(0xFF000000));
+  /// The printed ayah mark of the page font: ink by day, gold on the night page.
+  static Color get ayahMark => AppDarkMode.pick(const Color(0xFF1B1912), const Color(0xFFC6A552));
+  /// Titles on the page: deep green by day, light gold on the night page.
+  static Color get heading => AppDarkMode.pick(const Color(0xFF05342A), const Color(0xFFF3D98E));
   static Color get ink => AppDarkMode.pick(const Color(0xFF1B1912), const Color(0xFFEDEDED));
   static Color get correct => AppDarkMode.pick(const Color(0xFF0B9B50), const Color(0xFF3DDC84));
   static Color get wrong => AppDarkMode.pick(const Color(0xFFD42727), const Color(0xFFFF6F6F));

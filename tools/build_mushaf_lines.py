@@ -1,82 +1,103 @@
 #!/usr/bin/env python3
-"""Builds assets/mushaf_lines.json: the line breaks of the Madinah mushaf, 1441 H print (604 pages, 15 lines).
-
-Words on each line: `data/hafs.json` of npm @quran.ws/text 0.1.1 (KFGQPC UthmanicHafs v3.0, CC-BY-4.0: page_starts + line_starts),
-the same release the display text comes from.  Position of the surah banners and basmalas, and an independent cross-check of
-every text line: npm quran-madina-html 2.2.2, assets/db/v2/Madina-1441H.  Geometry only is kept.
-Usage: python3 tools/build_mushaf_lines.py /path/to/@quran.ws/text /path/to/quran-madina-html
-Line encoding:  ["h", surahId]  |  ["b"]  |  ["t", [[ayahId, from, to], ...]]  words [from, to) of the app's split; ayahId = surah*1000+ayah
+"""Builds the Madinah mushaf (1441 H) assets from the King Fahd Complex QCF4 page fonts, ONE source for layout and shapes:
+  assets/mushaf_lines.json  which words sit on each printed line
+  assets/qcf_glyphs.json    the printed glyph of every word / ayah mark / hizb mark / basmala, and its advance width
+  assets/fonts/qcf/         the 47 page fonts
+Source: https://github.com/MohamadHajjRabee/quran-qcf4 (clone it, then:  python3 tools/build_mushaf_lines.py /path/to/quran-qcf4)
+Needs fontTools.  Then run tools/gen_mushaf_pages.py (page starts).  Stops on any word-count disagreement with the app's text.
 """
-import bisect, json, sys
+import json, os, shutil, sys
+from fontTools.ttLib import TTFont
 
-WS, HTML = sys.argv[1], sys.argv[2]
-d = json.load(open(f'{WS}/data/hafs.json', encoding='utf8'))
+SRC = sys.argv[1]
+UPM = 2500
+SAJDA = '#1969'  # the sajdah sign is its own glyph in the font; it stays with the word before it
+
 app = json.load(open('assets/madina_text.json', encoding='utf8'))['ayahs']
-starts = d['ayah_starts'] + [len(d['words'])]
-line_starts = d['line_starts'] + [len(d['words'])]
-page_starts = d['page_starts'] + [len(d['words'])]
-ids = [s['number'] * 1000 + a for s in d['surahs'] for a in range(1, s['ayah_count'] + 1)]
-# Ayahs the app splits into more words than the release does: ayahId -> index of the release word that is two app words.
-SPLIT = {15007: 0}                                   # لَّوۡمَا  is  لَّوۡ + مَا  in the app
-for k, aid in enumerate(ids):
-    if starts[k + 1] - starts[k] + (aid in SPLIT) != len(app[k]):
-        raise SystemExit(f'word count differs at {aid}')
+surahs = json.load(open('assets/quran_text.json', encoding='utf8'))['surahs']
+first, k = {}, 0
+for s in surahs:
+    first[s['id']] = k
+    k += len(s['ayahs'])
+
+fonts = {}
 
 
-def segments(x, y):
-    out = []
-    while x < y:
-        k = bisect.bisect_right(d['ayah_starts'], x) - 1
-        end = min(y, starts[k + 1])
-        a, b, at = x - starts[k], end - starts[k], SPLIT.get(ids[k])
-        if at is not None:
-            a, b = a + (a > at), b + (b > at)
-        out.append([ids[k], a, b])
-        x = end
-    return out
+def adv(font, code):
+    if font not in fonts:
+        t = TTFont(f'{SRC}/fonts/{font}_W.ttf')
+        assert t['head'].unitsPerEm == UPM
+        fonts[font] = (t.getBestCmap(), t['hmtx'])
+    cmap, hmtx = fonts[font]
+    return hmtx[cmap[code]][0]
 
 
-other = {}
-for j in range(1, 31):
-    for s, a, p, parts in json.load(open(f'{HTML}/assets/db/v2/Madina-1441H/juz-{j:02d}.json', encoding='utf8'))['d']:
-        for part in parts:
-            other.setdefault(p, {}).setdefault(part['l'], []).append((s + 1, a, part['t']))
-
-pages, differ = [], []
+ayahs = {}  # ayahId -> [fontNo, [code], [adv], endCode, endAdv, quarterCode, quarterAdv]
+pages = []
 for p in range(1, 605):
-    text = [segments(line_starts[i], line_starts[i + 1]) for i in range(len(line_starts) - 1)
-            if page_starts[p - 1] <= line_starts[i] < page_starts[p]]
-    lines, n = [], 0
-    if p <= 2:  # the two opening pages: same words in both sources, but the cross-check numbers their lines differently
-        lines = [['h', 0]] + ([['b']] if p == 2 else []) + [['t', t] for t in text]
-        n = len(text)
-    for number, entries in ([] if p <= 2 else sorted(other[p].items())):
-        s, a, t = entries[0]
-        if a == 0 and t.startswith('سُورَةُ'):              # the cross-check counts: 0 banner, 1 basmala, ayah n at n + 1
+    data = json.load(open(f'{SRC}/pages/{p:03d}.json', encoding='utf8'))
+    lines = []
+    for line in data['lines']:
+        words = line['words']
+        kind = words[0]['type']
+        if kind == 'surah_header':
             lines.append(['h', 0])
-        elif a == 1 and s not in (1, 9) and t.startswith('بِسْمِ'):
-            lines.append(['b'])
-        else:
-            if n >= len(text):
-                raise SystemExit(f'page {p}: the two sources disagree on the number of lines')
-            if [s_ * 1000 + a_ - (s_ != 1) for s_, a_, _ in entries] != [seg[0] for seg in text[n]]:
-                differ.append((p, number))
-            lines.append(['t', text[n]])
-            n += 1
-    if n != len(text):
-        raise SystemExit(f'page {p}: {len(text)} lines here, {n} in the cross-check')
+            continue
+        if kind == 'bismillah':
+            font = words[0].get('font', data['font'])
+            lines.append(['b', int(font[-2:]), chr(words[0]['code']), adv(font, words[0]['code'])])
+            continue
+        segments, quarter = [], None
+        for w in words:
+            font = w.get('font', data['font'])
+            glyph, width = chr(w['code']), adv(font, w['code'])
+            if w['type'] == 'quarter':
+                quarter = (glyph, width)
+                continue
+            s, a = map(int, w['verse_key'].split(':'))
+            aid = s * 1000 + a
+            g = ayahs.setdefault(aid, [int(font[-2:]), [], [], '', 0, '', 0])
+            assert g[0] == int(font[-2:]), aid
+            if quarter:
+                g[5], g[6] = quarter
+                quarter = None
+            if w['type'] == 'end':
+                g[3], g[4] = glyph, width
+                if not segments or segments[-1][0] != aid:
+                    segments.append([aid, len(g[1]), len(g[1])])  # only the ayah mark is on this line
+            elif w.get('text') == SAJDA:
+                g[1][-1] += glyph
+                g[2][-1] += width
+            else:
+                if not segments or segments[-1][0] != aid:
+                    segments.append([aid, len(g[1]), len(g[1])])
+                g[1].append(glyph)
+                g[2].append(width)
+                segments[-1][2] = len(g[1])
+        assert quarter is None, ('hizb mark at the end of a line', p)
+        lines.append(['t', segments])
     pages.append(lines)
 
-# a banner is labelled with the surah of the next text line
+for s in surahs:
+    for n in range(1, len(s['ayahs']) + 1):
+        aid = s['id'] * 1000 + n
+        mine, theirs = len(ayahs[aid][1]), len(app[first[s['id']] + n - 1])
+        if mine != theirs or not ayahs[aid][3]:
+            raise SystemExit(f'ayah {aid}: font {mine} words, app {theirs}')
+
 flat = [line for pg in pages for line in pg]
 for i, line in enumerate(flat):
     if line[0] == 'h':
         line[1] = next(x for x in flat[i + 1:] if x[0] == 't')[1][0][0] // 1000
-if [x[1] for x in flat if x[0] == 'h'] != list(range(1, 115)):
-    raise SystemExit('banner sequence wrong')
-json.dump({'source': 'KFGQPC Madinah mushaf 1441H via @quran.ws/text (CC-BY-4.0): geometry only', 'pages': pages},
-          open('assets/mushaf_lines.json', 'w', encoding='utf8'), ensure_ascii=False, separators=(',', ':'))
-print('ok pages', len(pages), 'lines', len(flat), 'lines where the sources differ', len(differ), differ[:15])
-print('pages without 15 lines', [(i + 1, len(pg)) for i, pg in enumerate(pages) if len(pg) != 15])
+assert [x[1] for x in flat if x[0] == 'h'] == list(range(1, 115))
 
-# then run tools/gen_mushaf_pages.py: the page starts (jump to ayah / surah / search result) are taken from this file
+def dump(name, obj):
+    json.dump(obj, open(name, 'w', encoding='utf8'), ensure_ascii=False, separators=(',', ':'))
+
+source = 'King Fahd Glorious Quran Printing Complex, QCF4 Hafs (Madinah mushaf 1441H)'
+dump('assets/mushaf_lines.json', {'source': source, 'pages': pages})
+dump('assets/qcf_glyphs.json', {'source': source, 'unitsPerEm': UPM, 'ayahs': ayahs})
+os.makedirs('assets/fonts/qcf', exist_ok=True)
+for name in sorted(fonts):
+    shutil.copy(f'{SRC}/fonts/{name}_W.ttf', f'assets/fonts/qcf/{name}_W.ttf')
+print('pages', len(pages), 'ayahs', len(ayahs), 'fonts', len(fonts), 'pages without 15 lines', [i + 1 for i, pg in enumerate(pages) if len(pg) != 15])

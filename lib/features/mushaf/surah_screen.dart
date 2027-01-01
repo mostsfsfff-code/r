@@ -13,6 +13,7 @@ import '../../core/tajweed/arabic_text.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/mushaf_palette.dart';
 import '../memorize_engine/recitation_screen.dart';
+import '../../core/data/qcf_glyphs.dart';
 import 'mushaf_page_layout.dart';
 import 'ayah_info_sheet.dart';
 import 'mushaf_reader_frame.dart';
@@ -22,7 +23,6 @@ import 'surah_picker.dart';
 import '../memorize_guide/memorize_setup_screen.dart';
 import '../mistakes/mistakes_here.dart';
 import '../../core/theme/rafiq_loader.dart';
-import '../../core/data/madina_text.dart';
 
 /// The Mushaf reader: the 604 pages of the Madinah mushaf, turned by swiping like a book. Each page has exactly the printed
 /// 15 lines of the mushaf (assets/mushaf_lines.json), justified to the page width, with its page number and juz. The index icon opens the surah
@@ -321,7 +321,7 @@ class _MushafPageViewState extends ConsumerState<_MushafPageView> {
           }
         },
         wordBuilder: (BuildContext context, int ayahId, int index, String text, double fontSize) {
-          return Text(text, softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight, fontSize: fontSize, height: 1.5, color: MushafPalette.ink));
+          return MushafWordText(color: MushafPalette.ink);
         },
         markerBuilder: (BuildContext context, int ayahId, double size) => MushafAyahMedallion(number: ayahId % 1000, size: size, marked: widget.markId == ayahId),
     );

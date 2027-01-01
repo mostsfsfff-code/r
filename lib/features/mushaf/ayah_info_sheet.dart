@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../reciter/minshawi_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -117,6 +118,7 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
     final List<Widget> sections = <Widget>[
       _header(),
       if (ayah != null) _textCard(ayah) else const Padding(padding: EdgeInsets.symmetric(vertical: 26), child: Center(child: RafiqLoader(compact: true))),
+      MinshawiBar(surah: widget.surah.id, ayah: widget.ayahNumber),
       _similarButton(),
       _stats(<_Stat>[
         _Stat('الجزء', pages == null ? '…' : toArabicDigits(pages.juzOfId(_ayahId))),
@@ -176,7 +178,7 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Text('سورة ${widget.surah.nameAr}', style: const TextStyle(fontFamily: 'Amiri', fontSize: 26, height: 1.2, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
+              Text('سورة ${widget.surah.nameAr}', style: TextStyle(fontFamily: 'Amiri', fontSize: 26, height: 1.2, fontWeight: FontWeight.w700, color: MushafPalette.heading)),
               Text('الآية ${toArabicDigits(widget.ayahNumber)} من ${toArabicDigits(widget.surah.ayahCount)} • صفحة ${toArabicDigits(widget.page)}', style: TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, fontWeight: FontWeight.w600, color: MushafPalette.mutedInk)),
             ],
           ),
@@ -223,7 +225,7 @@ class _AyahInfoBodyState extends ConsumerState<_AyahInfoBody> {
           else ...<Widget>[
             Row(
               children: <Widget>[
-                Text('${toArabicDigits(st.mastery)}٪', style: const TextStyle(fontFamily: 'Amiri', fontSize: 24, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
+                Text('${toArabicDigits(st.mastery)}٪', style: TextStyle(fontFamily: 'Amiri', fontSize: 24, fontWeight: FontWeight.w700, color: MushafPalette.heading)),
                 const SizedBox(width: 10),
                 Expanded(
                   child: ClipRRect(
@@ -408,7 +410,7 @@ class _StatTile extends StatelessWidget {
       ),
       child: Column(
         children: <Widget>[
-          FittedBox(fit: BoxFit.scaleDown, child: Text(stat.value, maxLines: 1, style: const TextStyle(fontFamily: 'Amiri', fontSize: 21, height: 1.2, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep))),
+          FittedBox(fit: BoxFit.scaleDown, child: Text(stat.value, maxLines: 1, style: TextStyle(fontFamily: 'Amiri', fontSize: 21, height: 1.2, fontWeight: FontWeight.w700, color: MushafPalette.heading))),
           const SizedBox(height: 2),
           FittedBox(fit: BoxFit.scaleDown, child: Text(stat.label, maxLines: 1, style: TextStyle(fontFamily: 'Tajawal', fontSize: 11.5, color: MushafPalette.mutedInk))),
         ],

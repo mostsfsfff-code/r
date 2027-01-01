@@ -137,7 +137,7 @@ class _SimilarBodyState extends ConsumerState<_SimilarBody> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                const Text('المتشابهات', style: TextStyle(fontFamily: 'Tajawal', fontSize: 21, height: 1.2, fontWeight: FontWeight.w800, color: MushafPalette.greenDeep)),
+                Text('المتشابهات', style: TextStyle(fontFamily: 'Tajawal', fontSize: 21, height: 1.2, fontWeight: FontWeight.w800, color: MushafPalette.heading)),
                 Text('سورة ${widget.surah.nameAr} • الآية ${toArabicDigits(widget.ayahNumber)}${count > 0 ? ' • ${toArabicDigits(count)} ${count == 1 ? 'آية' : 'آيات'}' : ''}', style: TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, color: MushafPalette.mutedInk)),
               ],
             ),
@@ -265,7 +265,7 @@ class _SimilarBodyState extends ConsumerState<_SimilarBody> {
           Row(
             children: <Widget>[
               Expanded(
-                child: Text('سورة ${seed.nameAr} • الآية ${toArabicDigits(s.ayahNumber)}', style: const TextStyle(fontFamily: 'Tajawal', fontSize: 15.5, fontWeight: FontWeight.w800, color: MushafPalette.greenDeep)),
+                child: Text('سورة ${seed.nameAr} • الآية ${toArabicDigits(s.ayahNumber)}', style: TextStyle(fontFamily: 'Tajawal', fontSize: 15.5, fontWeight: FontWeight.w800, color: MushafPalette.heading)),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
@@ -339,7 +339,7 @@ class _Label extends StatelessWidget {
       children: <Widget>[
         Icon(icon, size: 19, color: MushafPalette.goldDark),
         const SizedBox(width: 8),
-        Text(text, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 15, fontWeight: FontWeight.w800, color: MushafPalette.greenDeep)),
+        Text(text, style: TextStyle(fontFamily: 'Tajawal', fontSize: 15, fontWeight: FontWeight.w800, color: MushafPalette.heading)),
         if (note != null) ...<Widget>[
           const SizedBox(width: 8),
           Flexible(child: Text('• $note', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Tajawal', fontSize: 12.5, color: MushafPalette.mutedInk))),

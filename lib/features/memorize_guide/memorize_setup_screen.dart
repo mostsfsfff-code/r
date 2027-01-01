@@ -242,7 +242,7 @@ class _MemorizeSetupScreenState extends ConsumerState<MemorizeSetupScreen> {
               const SizedBox(height: 10),
               Text(
                 '${toArabicDigits(total)} آية ⟵ ${toArabicDigits(chunks.length)} ${chunks.length == 1 ? 'جزء' : 'أجزاء'}',
-                style: const TextStyle(fontFamily: 'Tajawal', fontSize: 14, fontWeight: FontWeight.w800, color: MushafPalette.greenDeep),
+                style: TextStyle(fontFamily: 'Tajawal', fontSize: 14, fontWeight: FontWeight.w800, color: MushafPalette.heading),
               ),
               const SizedBox(height: 6),
               Wrap(
@@ -331,7 +331,7 @@ class _Section extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(title, style: const TextStyle(fontFamily: 'Amiri', fontSize: 21, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
+          Text(title, style: TextStyle(fontFamily: 'Amiri', fontSize: 21, fontWeight: FontWeight.w700, color: MushafPalette.heading)),
           const SizedBox(height: 10),
           child,
         ],
@@ -405,7 +405,7 @@ class _Stepper extends StatelessWidget {
             constraints: const BoxConstraints(minWidth: 64),
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             alignment: Alignment.center,
-            child: Text(toArabicDigits(value), style: const TextStyle(fontFamily: 'Tajawal', fontSize: 22, fontWeight: FontWeight.w800, color: MushafPalette.greenDeep)),
+            child: Text(toArabicDigits(value), style: TextStyle(fontFamily: 'Tajawal', fontSize: 22, fontWeight: FontWeight.w800, color: MushafPalette.heading)),
           ),
         ),
         btn(Icons.add_rounded, value < max, () => onChanged(value + 1)),

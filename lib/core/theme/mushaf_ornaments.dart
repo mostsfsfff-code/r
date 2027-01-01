@@ -81,10 +81,7 @@ Shader _foil(Rect r) => LinearGradient(
 /// The ayah-end marker: a gold-leaf lobed rosette around a cream disc, ringed in emerald, with the number in the middle.
 /// [tone] tints the disc (reading state); [halo] > 0 draws a soft ring around it (the ayah being recited).
 class AyahRosette extends StatelessWidget {
-  const AyahRosette({super.key, required this.label, required this.height, this.wide = false, this.disc, this.numberColor, this.haloColor, this.halo = 0, this.plain = false});
-
-  /// The night page's ayah mark: a thin gold ring and a gold number on the page itself, nothing filled.
-  final bool plain;
+  const AyahRosette({super.key, required this.label, required this.height, this.wide = false, this.disc, this.numberColor, this.haloColor, this.halo = 0});
 
   final String label;
   final double height;
@@ -109,41 +106,19 @@ class AyahRosette extends StatelessWidget {
               child: CustomPaint(painter: _HaloPainter(color: haloColor!, t: halo)),
             ),
           Positioned.fill(
-            child: CustomPaint(painter: plain ? const _RingPainter() : _RosettePainter(disc: disc ?? MushafPalette.paperTop) as CustomPainter),
+            child: CustomPaint(painter: _RosettePainter(disc: disc ?? MushafPalette.paperTop)),
           ),
           Padding(
             padding: EdgeInsets.symmetric(horizontal: height * 0.2),
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(label, style: TextStyle(fontFamily: 'Amiri', fontSize: height * 0.43, height: 1.0, fontWeight: FontWeight.w700, color: plain ? _RingPainter.gold : numberColor ?? ((disc ?? MushafPalette.paperTop).computeLuminance() < 0.3 ? MushafPalette.goldLight : MushafPalette.greenDeep))),
+              child: Text(label, style: TextStyle(fontFamily: 'Amiri', fontSize: height * 0.43, height: 1.0, fontWeight: FontWeight.w700, color: numberColor ?? ((disc ?? MushafPalette.paperTop).computeLuminance() < 0.3 ? MushafPalette.goldLight : MushafPalette.greenDeep))),
             ),
           ),
         ],
       ),
     );
   }
-}
-
-class _RingPainter extends CustomPainter {
-  const _RingPainter();
-
-  static const Color gold = Color(0xFFC6A552);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Rect r = (Offset.zero & size).deflate(size.height * 0.07);
-    final double h = r.height;
-    final Paint line = Paint()
-      ..style = PaintingStyle.stroke
-      ..color = gold;
-    final int lobes = r.width > h * 1.1 ? 28 : 16;
-    canvas.drawPath(lobedStadiumPath(r, amp: h * 0.045, lobes: lobes), line..strokeWidth = math.max(0.8, h * 0.045));
-    final Rect ir = r.deflate(h * 0.13);
-    canvas.drawRRect(RRect.fromRectAndRadius(ir, Radius.circular(ir.height / 2)), line..strokeWidth = math.max(0.6, h * 0.025));
-  }
-
-  @override
-  bool shouldRepaint(covariant _RingPainter oldDelegate) => false;
 }
 
 class _RosettePainter extends CustomPainter {
@@ -237,7 +212,7 @@ class PageCartouche extends StatelessWidget {
           child: CustomPaint(
             painter: const _CartouchePainter(),
             child: Center(
-              child: Text(label, style: TextStyle(fontFamily: 'Amiri', fontSize: height * 0.62, height: 1.0, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
+              child: Text(label, style: TextStyle(fontFamily: 'Amiri', fontSize: height * 0.62, height: 1.0, fontWeight: FontWeight.w700, color: AppDarkMode.isDark ? MushafPalette.goldLight : MushafPalette.greenDeep)),
             ),
           ),
         ),

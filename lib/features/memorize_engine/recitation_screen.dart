@@ -23,6 +23,7 @@ import 'widgets/mushaf_chrome.dart';
 import 'widgets/recitation_widgets.dart';
 import '../mistakes/mistake_log_screen.dart';
 import '../mushaf/ayah_info_sheet.dart';
+import '../../core/data/qcf_glyphs.dart';
 import '../mushaf/mushaf_page_layout.dart';
 import '../../core/audio_engine/muaalem/muaalem_engine.dart' show LocateResult;
 import '../feedback/feedback_center_screen.dart';
@@ -32,7 +33,6 @@ import '../mushaf/page_prefetch.dart';
 import '../mushaf/mushaf_reader_frame.dart';
 import '../mistakes/mistakes_here.dart';
 import '../../core/theme/rafiq_loader.dart';
-import '../../core/data/madina_text.dart';
 
 /// Shared screen for the two modes:
 ///  - [EvaluationMode.recite]: live recitation and correction;
@@ -241,7 +241,6 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
               itemCount: _lastPage - _firstPage + 1,
               onPageChanged: (int i) {
                 _shownPage = _firstPage + i;
-                _warmAround(_shownPage, mushaf);
               },
               itemBuilder: (BuildContext context, int i) {
                 final int page = _firstPage + i;
@@ -401,7 +400,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
           onAyahLongPress: (int id) => _showAyahInfo(c, id),
           wordBuilder: (BuildContext context, int ayahId, int i, String text, double fontSize) {
             if (ayahId ~/ 1000 != widget.surah.id) {
-              return Text(text, softWrap: false, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight, fontSize: fontSize, height: 1.5, color: MushafPalette.mutedInk));
+              return MushafWordText(color: MushafPalette.mutedInk);
             }
             final int ai = ayahId % 1000 - 1;
             final AyahProgress p = c.progressFor(ai);
@@ -439,25 +438,6 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
     );
   }
 
-  /// Measures the words of the pages around [page] ahead of the swipe (the first layout of a page is the costly one).
-  void _warmAround(int page, MushafLines mushaf) {
-    final List<String> words = <String>[];
-    for (int p = math.max(_firstPage, page - 2); p <= math.min(_lastPage, page + 2); p++) {
-      for (final MushafLine l in mushaf.page(p)) {
-        for (final MushafSegment g in l.segments) {
-          if (g.surahId != widget.surah.id || g.ayahNumber > widget.ayahs.length) {
-            continue;
-          }
-          final List<AyahWord> w = widget.ayahs[g.ayahNumber - 1].words;
-          for (int i = g.from; i < g.to && i < w.length; i++) {
-            words.add(w[i].text);
-          }
-        }
-      }
-    }
-    unawaited(warmWordWidths(words));
-  }
-
   /// What a LONG press on an ayah opens: the ayah is shaded as one band and its information sheet comes up; the actions
   /// are the ones that matter while reciting (start here, stop here, my mistakes).
   Future<void> _showAyahInfo(RecitationSessionController c, int ayahId) async {
@@ -466,6 +446,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
       return;
     }
     final MushafPages? pages = ref.read(mushafPagesProvider).value;
+    unawaited(c.stopListening());
     setState(() => _pressedAyah = ayahId);
     await showAyahInfoSheet(
       context,
@@ -500,6 +481,7 @@ class _RecitationScreenState extends ConsumerState<RecitationScreen>
 
   /// Any word: why the app judged it so (and the evidence), the objection form, copy. Works while listening and after.
   void _openWord(BuildContext context, RecitationSessionController c, int ai, int i) {
+    unawaited(c.stopListening()); // the microphone must not hear the reciter
     unawaited(showWordSheet(context, snapshot: c.snapshotOf(ai, i), audio: () => c.audioOf(ai)));
   }
 }

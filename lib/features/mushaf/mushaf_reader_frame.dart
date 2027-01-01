@@ -42,7 +42,11 @@ class MushafReaderFrame extends StatefulWidget {
     this.onBack,
     this.actions = const <Widget>[],
     this.floatingNote,
+    this.textSize = false,
   });
+
+  /// Show the text-size control: only where the words are re-poured (the focus view). A printed page has one size.
+  final bool textSize;
 
   final String title;
   final String subtitle;
@@ -215,7 +219,7 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
                       ],
                     ),
                   ),
-                  MushafBarAction(
+                  if (widget.textSize) MushafBarAction(
                     icon: Icons.text_fields_rounded,
                     tooltip: 'حجم الخط',
                     active: _sizeOpen,
@@ -369,7 +373,7 @@ class _SizePanel extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        Text('${toArabicDigits(ReaderPrefs.percentOf(v))}٪', textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 20, height: 1.1, fontWeight: FontWeight.w800, color: MushafPalette.greenDeep)),
+                        Text('${toArabicDigits(ReaderPrefs.percentOf(v))}٪', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Tajawal', fontSize: 20, height: 1.1, fontWeight: FontWeight.w800, color: MushafPalette.heading)),
                         Text('حجم الخط', style: TextStyle(fontFamily: 'Tajawal', fontSize: 11.5, color: MushafPalette.mutedInk)),
                       ],
                     ),

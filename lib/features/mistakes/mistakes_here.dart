@@ -37,7 +37,7 @@ Future<void> showMistakesHere(BuildContext context, WidgetRef ref, {required Set
             children: <Widget>[
               Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(color: MushafPalette.goldDark.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(4)))),
               const SizedBox(height: 12),
-              const Text('أخطائي هنا', style: TextStyle(fontFamily: 'Amiri', fontSize: 25, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
+              Text('أخطائي هنا', style: TextStyle(fontFamily: 'Amiri', fontSize: 25, fontWeight: FontWeight.w700, color: MushafPalette.heading)),
               Text(title, style: TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, color: MushafPalette.mutedInk)),
               const SizedBox(height: 10),
               if (here.isEmpty)

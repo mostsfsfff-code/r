@@ -7,8 +7,8 @@ import '../../../core/theme/rafiq_colors.dart';
 import '../../../core/tajweed/arabic_text.dart';
 import '../recitation_session_controller.dart';
 import '../../../core/theme/mushaf_palette.dart';
-import '../../mushaf/mushaf_page_layout.dart' show measureMushafWord;
 import '../../../core/data/madina_text.dart';
+import '../../../core/data/qcf_glyphs.dart';
 
 /// Shakes its child whenever [shakeToken] changes.
 class ShakeWidget extends StatefulWidget {
@@ -114,7 +114,9 @@ class WordChip extends StatelessWidget {
     }
 
     String display = text;
-    final bool asLine = hidden && !showFirstLetter && fontSize != null;
+    // On a printed page the word is drawn with its glyph; the letters are only used for the first-letter hint.
+    final MushafGlyphScope? scope = paper ? MushafGlyphScope.maybeOf(context) : null;
+    final bool asLine = hidden && !showFirstLetter && scope != null;
     if (hidden && !asLine) {
       display = showFirstLetter ? '${firstLetterWithMarks(text)} …' : maskWord(text);
     }
@@ -155,8 +157,13 @@ class WordChip extends StatelessWidget {
                 color: color,
               ),
               child: asLine
-                  ? _HiddenWordLine(width: measureMushafWord(text) * fontSize!, fontSize: fontSize!, color: paper ? MushafPalette.ink.withValues(alpha: 0.55) : RafiqColors.wordUnreadText)
-                  : Text(display, softWrap: false, textDirection: TextDirection.rtl),
+                  ? _HiddenWordLine(width: scope.width, fontSize: fontSize!, color: MushafPalette.ink.withValues(alpha: 0.55))
+                  : scope == null
+                      ? Text(display, softWrap: false, textDirection: TextDirection.rtl)
+                      : hidden
+                          ? SizedBox(width: scope.width, child: FittedBox(fit: BoxFit.scaleDown, child: Text(display, softWrap: false, textDirection: TextDirection.rtl)))
+                          // the colour comes from the animated default style above
+                          : Builder(builder: (BuildContext context) => scope.text(DefaultTextStyle.of(context).style.color ?? color)),
             ),
           ),
         ),

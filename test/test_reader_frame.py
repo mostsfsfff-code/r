@@ -46,7 +46,7 @@ class ReaderFrame(unittest.TestCase):
     def test_hidden_words_are_lines_not_dots(self):
         words = (ROOT / "lib/features/memorize_engine/widgets/recitation_widgets.dart").read_text(encoding="utf-8")
         self.assertIn("_HiddenWordLine", words)
-        self.assertIn("final bool asLine = hidden && !showFirstLetter && fontSize != null;", words)
+        self.assertIn("final bool asLine = hidden && !showFirstLetter && scope != null;", words)
 
     def test_hints_fade_after_six_seconds(self):
         chrome = (ROOT / "lib/features/memorize_engine/widgets/mushaf_chrome.dart").read_text(encoding="utf-8")
@@ -110,9 +110,10 @@ class ReaderFrame(unittest.TestCase):
 
     def test_layout_depends_only_on_box_and_scale(self):
         self.assertIn("this.fontScale = 1.0", LAYOUT)
-        self.assertIn("_reflowRows", LAYOUT)  # larger text re-flows the lines
-        self.assertIn("_printedRows", LAYOUT)  # normal / smaller text keeps the 15 printed lines
-        self.assertNotIn("MediaQuery", LAYOUT)  # no hidden dependency on the screen chrome
+        self.assertIn("_printedRows", LAYOUT)  # the printed page: always the 15 printed lines
+        self.assertIn("if (focus) {", LAYOUT)  # only the focus view re-pours words
+        self.assertNotIn("reflow =", LAYOUT)
+        self.assertIn("textScaler: TextScaler.noScaling, boldText: false", LAYOUT)  # the phone's settings cannot reshape a page
 
     def test_actions_are_folded_into_one_menu(self):
         self.assertIn("MushafBarMenu", REC)

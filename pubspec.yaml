@@ -19,6 +19,7 @@ dependencies:
   crypto: ^3.0.6
   flutter_local_notifications: 17.2.2
   path: ^1.9.0
+  just_audio: ^0.10.4
   path_provider: ^2.1.5
   permission_handler: ^11.3.1
   # Keep 6.2.x: record 5.2.1 can resolve record_linux 0.7.2 alongside
@@ -48,6 +49,7 @@ flutter:
     - assets/mushaf_pages.json
     - assets/mutashabihat.json
     - assets/mushaf_lines.json
+    - assets/qcf_glyphs.json
     - assets/licenses/
     - assets/sfx/
     - assets/frontend/
@@ -70,6 +72,147 @@ flutter:
     - family: AmiriQuran
       fonts:
         - asset: assets/fonts/AmiriQuran-Regular.ttf
+    - family: QCF01
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_01_W.ttf
+    - family: QCF02
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_02_W.ttf
+    - family: QCF03
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_03_W.ttf
+    - family: QCF04
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_04_W.ttf
+    - family: QCF05
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_05_W.ttf
+    - family: QCF06
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_06_W.ttf
+    - family: QCF07
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_07_W.ttf
+    - family: QCF08
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_08_W.ttf
+    - family: QCF09
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_09_W.ttf
+    - family: QCF10
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_10_W.ttf
+    - family: QCF11
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_11_W.ttf
+    - family: QCF12
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_12_W.ttf
+    - family: QCF13
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_13_W.ttf
+    - family: QCF14
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_14_W.ttf
+    - family: QCF15
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_15_W.ttf
+    - family: QCF16
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_16_W.ttf
+    - family: QCF17
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_17_W.ttf
+    - family: QCF18
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_18_W.ttf
+    - family: QCF19
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_19_W.ttf
+    - family: QCF20
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_20_W.ttf
+    - family: QCF21
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_21_W.ttf
+    - family: QCF22
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_22_W.ttf
+    - family: QCF23
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_23_W.ttf
+    - family: QCF24
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_24_W.ttf
+    - family: QCF25
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_25_W.ttf
+    - family: QCF26
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_26_W.ttf
+    - family: QCF27
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_27_W.ttf
+    - family: QCF28
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_28_W.ttf
+    - family: QCF29
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_29_W.ttf
+    - family: QCF30
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_30_W.ttf
+    - family: QCF31
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_31_W.ttf
+    - family: QCF32
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_32_W.ttf
+    - family: QCF33
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_33_W.ttf
+    - family: QCF34
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_34_W.ttf
+    - family: QCF35
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_35_W.ttf
+    - family: QCF36
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_36_W.ttf
+    - family: QCF37
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_37_W.ttf
+    - family: QCF38
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_38_W.ttf
+    - family: QCF39
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_39_W.ttf
+    - family: QCF40
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_40_W.ttf
+    - family: QCF41
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_41_W.ttf
+    - family: QCF42
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_42_W.ttf
+    - family: QCF43
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_43_W.ttf
+    - family: QCF44
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_44_W.ttf
+    - family: QCF45
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_45_W.ttf
+    - family: QCF46
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_46_W.ttf
+    - family: QCF47
+      fonts:
+        - asset: assets/fonts/qcf/QCF4_Hafs_47_W.ttf
     - family: UthmanicHafs
       fonts:
         - asset: assets/fonts/UthmanicHafs-v3.0.ttf

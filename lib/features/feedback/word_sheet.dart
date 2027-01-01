@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import '../reciter/minshawi_bar.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/audio_engine/scoring/scoring_engine.dart' show Tier;
@@ -140,6 +141,7 @@ class _WordSheetState extends State<_WordSheet> {
       children: <Widget>[
         Text(MadinaText.word(s.wordText), textDirection: TextDirection.rtl, textAlign: TextAlign.center, style: TextStyle(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight, fontSize: 40, height: 1.7, color: MushafPalette.ink)),
         Text('سورة ${s.surahName} • الآية ${toArabicDigits(s.ayahNumber)} • الكلمة ${toArabicDigits(s.wordIndex + 1)} من ${toArabicDigits(s.wordCount)}', style: TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, color: MushafPalette.mutedInk)),
+        MinshawiBar(surah: s.surahId, ayah: s.ayahNumber, word: s.wordIndex),
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
@@ -407,7 +409,7 @@ class _ObjectionSheetState extends State<_ObjectionSheet> {
                 children: <Widget>[
                   const Center(child: OrnamentRule(width: 120)),
                   const SizedBox(height: 8),
-                  Text('اعتراضك على حكم «${s.wordText}»', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Tajawal', fontSize: 19, fontWeight: FontWeight.w800, color: MushafPalette.greenDeep)),
+                  Text('اعتراضك على حكم «${s.wordText}»', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Tajawal', fontSize: 19, fontWeight: FontWeight.w800, color: MushafPalette.heading)),
                   Text('حكم التطبيق: ${s.statusLabel} • ${s.key}', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, color: MushafPalette.mutedInk)),
                   const SizedBox(height: 14),
                   for (final ObjectionKind o in ObjectionKind.values) _kindTile(o),
@@ -571,7 +573,7 @@ class _Label extends StatelessWidget {
       children: <Widget>[
         Icon(icon, size: 19, color: MushafPalette.goldDark),
         const SizedBox(width: 8),
-        Expanded(child: Text(text, style: TextStyle(fontFamily: 'Tajawal', fontSize: 15, fontWeight: FontWeight.w800, color: MushafPalette.greenDeep))),
+        Expanded(child: Text(text, style: TextStyle(fontFamily: 'Tajawal', fontSize: 15, fontWeight: FontWeight.w800, color: MushafPalette.heading))),
       ],
     );
   }

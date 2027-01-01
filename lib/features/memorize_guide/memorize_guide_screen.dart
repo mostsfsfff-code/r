@@ -251,6 +251,7 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
           return Scaffold(
             backgroundColor: MushafPalette.paperBottom,
             body: MushafReaderFrame(
+              textSize: true,
               title: widget.surah.nameAr,
               subtitle: 'الجزء ${toArabicDigits(s.chunk + 1)} من ${toArabicDigits(widget.chunks.length)} • ${_rangeText(s.from, s.to)}',
               onBack: () async {
@@ -384,7 +385,10 @@ class _MemorizeGuideScreenState extends ConsumerState<MemorizeGuideScreen> with 
               hidden: !s.visible && st == WordStatus.pending,
               showFirstLetter: _c.showFirstLetter,
               shakeToken: p.shakeTokens[i],
-              onTap: st == WordStatus.pending ? null : () => unawaited(showWordSheet(context, snapshot: _c.snapshotOf(ai, i), audio: () => _c.audioOf(ai))),
+              onTap: st == WordStatus.pending ? null : () {
+                unawaited(_c.stopListening()); // the microphone must not hear the reciter
+                unawaited(showWordSheet(context, snapshot: _c.snapshotOf(ai, i), audio: () => _c.audioOf(ai)));
+              },
             );
           },
           markerBuilder: (BuildContext context, int ayahId, double size) {
@@ -474,7 +478,7 @@ class _Summary extends StatelessWidget {
         children: <Widget>[
           Icon(Icons.verified_rounded, size: 64, color: MushafPalette.correct),
           const SizedBox(height: 12),
-          const Text('أتممتَ جلسة الحفظ، بارك الله فيك', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Amiri', fontSize: 27, fontWeight: FontWeight.w700, color: MushafPalette.greenDeep)),
+          Text('أتممتَ جلسة الحفظ، بارك الله فيك', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Amiri', fontSize: 27, fontWeight: FontWeight.w700, color: MushafPalette.heading)),
           const SizedBox(height: 10),
           Text(
             '${toArabicDigits(chunks.length)} ${chunks.length == 1 ? 'جزء' : 'أجزاء'} • ${toArabicDigits(flow.recallPasses)} تسميعًا من الحفظ • ${toArabicDigits(flow.recallFailures)} منها احتاج إلى إعادة',

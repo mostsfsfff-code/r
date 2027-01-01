@@ -73,9 +73,8 @@ class Quarters(unittest.TestCase):
         for k, j in enumerate(self.p["juz"]): self.assertEqual(self.p["quarters"][8 * k], j)
     def test_the_layout_prints_the_mark_before_the_first_word_and_keeps_it_with_that_word(self):
         layout = (pathlib.Path(__file__).resolve().parents[1] / "lib/features/mushaf/mushaf_page_layout.dart").read_text(encoding="utf-8")
-        self.assertIn("_Item.rub(seg.ayahId, q)", layout)
-        self.assertIn("if (seg.from == 0) {", layout)
-        self.assertIn("flat[i].quarter > 0", layout)  # never alone at the end of a line
-        self.assertIn("RubElHizbMark(", layout)
+        self.assertIn("_Item.rub(seg.ayahId, g.quarter,", layout)
+        self.assertIn("if (seg.from == 0 && g.quarter.isNotEmpty) {", layout)
+        self.assertIn("flat[i].quarter &&", layout)  # never alone at the end of a line
         for f in ("lib/features/mushaf/surah_screen.dart", "lib/features/memorize_engine/recitation_screen.dart"):
             self.assertIn("quarterAt:", (pathlib.Path(__file__).resolve().parents[1] / f).read_text(encoding="utf-8"), f)

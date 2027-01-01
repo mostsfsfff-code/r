@@ -33,8 +33,9 @@ class Smooth(unittest.TestCase):
     def test_snappy_page_physics_and_budgeted_prefetch(self):
         self.assertIn("stiffness: 140", PHYS)
         self.assertNotIn("stiffness: 78", PHYS)
-        self.assertIn("await WidgetsBinding.instance.endOfFrame", PREF)
+        self.assertNotIn("measureMushafWord", PREF)          # nothing to measure: widths come with the glyphs
         self.assertIn("Duration(milliseconds: 120)", PREF)
+
 
 
 class Stamped(unittest.TestCase):

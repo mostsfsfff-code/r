@@ -28,6 +28,7 @@ GRADLE_FILES = (
 )
 
 PERMISSIONS = (
+    "android.permission.INTERNET",  # al-Minshawi audio (downloaded once per ayah)
     "android.permission.RECORD_AUDIO",
     "android.permission.MODIFY_AUDIO_SETTINGS",
     "android.permission.POST_NOTIFICATIONS",
