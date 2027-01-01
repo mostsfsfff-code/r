@@ -22,7 +22,7 @@ class HomeHeader extends StatelessWidget {
       value: SystemUiOverlayStyle.light,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.greenDeep, MushafPalette.greenMid]),
+          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: <Color>[MushafPalette.windowTop, MushafPalette.windowBottom]),
           borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
           border: const Border(bottom: BorderSide(color: MushafPalette.gold, width: 2)),
           boxShadow: <BoxShadow>[BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 14, offset: const Offset(0, 5))],
@@ -126,7 +126,7 @@ class HomeResumeCard extends StatelessWidget {
         onTap: onTap,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: <Color>[MushafPalette.greenMid, MushafPalette.greenDeep]),
+            gradient: LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: <Color>[MushafPalette.windowBottom, MushafPalette.windowTop]),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: MushafPalette.gold, width: 1.6),
             boxShadow: <BoxShadow>[BoxShadow(color: Colors.black.withValues(alpha: 0.2), blurRadius: 10, offset: const Offset(0, 4))],
@@ -175,7 +175,8 @@ class HomeQuickActions extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
-      child: Row(
+      // in a scrolling list a stretched row has no height of its own: without this it broke the layout and hid every surah below
+      child: IntrinsicHeight(child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Expanded(child: _Tile(icon: Icons.school_rounded, label: 'هيا نحفظ', hint: 'سمّع وصحّح', onTap: onMemorize)),
@@ -184,7 +185,7 @@ class HomeQuickActions extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(child: _Tile(icon: Icons.verified_outlined, label: 'دقة التصحيح', hint: 'كيف يحكم التطبيق', onTap: onAccuracy)),
         ],
-      ),
+      )),
     );
   }
 }

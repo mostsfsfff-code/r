@@ -226,7 +226,7 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: <Color>[MushafPalette.greenDeep.withValues(alpha: _barAlpha + 0.1), MushafPalette.greenMid.withValues(alpha: _barAlpha - 0.08)],
+                  colors: <Color>[MushafPalette.windowTop.withValues(alpha: _barAlpha + 0.1), MushafPalette.windowBottom.withValues(alpha: _barAlpha - 0.08)],
                 ),
               ),
             ),
@@ -289,7 +289,7 @@ class _MushafReaderFrameState extends State<MushafReaderFrame> {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: <Color>[MushafPalette.greenMid.withValues(alpha: _barAlpha - 0.08), MushafPalette.greenDeep.withValues(alpha: _barAlpha + 0.1)],
+                  colors: <Color>[MushafPalette.windowBottom.withValues(alpha: _barAlpha - 0.08), MushafPalette.windowTop.withValues(alpha: _barAlpha + 0.1)],
                 ),
               ),
             ),

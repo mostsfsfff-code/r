@@ -91,26 +91,6 @@ class SurahIndexScreen extends ConsumerWidget {
                             onTap: () => _open(context, ref, startPage),
                           ),
                         ),
-                      if (pages != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Wrap(
-                            alignment: WrapAlignment.center,
-                            spacing: 8,
-                            runSpacing: 4,
-                            children: <Widget>[
-                              for (final SurahOverview o in items)
-                                if (const <int>{18, 36, 55, 56, 67}.contains(o.surah.id))
-                                  ActionChip(
-                                    label: Text(o.surah.nameAr, style: TextStyle(fontFamily: 'Amiri', fontSize: 16, color: MushafPalette.heading)),
-                                    backgroundColor: MushafPalette.paperDeep,
-                                    side: BorderSide(color: MushafPalette.gold.withValues(alpha: 0.6)),
-                                    shape: const StadiumBorder(),
-                                    onPressed: () => _open(context, ref, pages.pageOf(o.surah.id, 1)),
-                                  ),
-                            ],
-                          ),
-                        ),
                       HomeQuickActions(
                         onMemorize: () => openMemorizeSetup(context),
                         onMistakes: () => openMistakeLog(context),
