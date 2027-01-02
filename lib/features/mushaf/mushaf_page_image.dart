@@ -25,44 +25,91 @@ class MushafPageImages {
   MushafPageImages._();
 
   static const int _keep = 9;
-  static final LinkedHashMap<String, Future<_Page>> _cache = LinkedHashMap<String, Future<_Page>>();
-  static Future<void> _queue = Future<void>.value();
+  static final LinkedHashMap<String, _Page> _cache = LinkedHashMap<String, _Page>();
 
   static String _key(int page, Size box, double dpr, int? mark) => '$page|$box|$dpr|${MushafPalette.paperTop.toARGB32()}|$mark';
 
-  static Future<_Page> _get(int page, List<MushafLine> lines, Size box, double dpr, int? mark, Color? markColor, String Function(int) name) {
-    final String key = _key(page, box, dpr, mark);
-    final Future<_Page> made = _cache.remove(key) ?? _paint(page, lines, box, dpr, mark, markColor, name);
-    _cache[key] = made; // newest last
+  static final Set<int> _loaded = <int>{};
+  static Size? _box;
+  static double _dpr = 1;
+  static String Function(int) _name = _noName;
+  static int _round = 0;
+  static String _noName(int id) => '';
+
+  static Iterable<int> _fontsOf(List<MushafLine> lines) sync* {
+    for (final MushafLine l in lines) {
+      if (l.kind == MushafLineKind.basmala) {
+        yield l.font;
+      }
+      for (final MushafSegment s in l.segments) {
+        yield MushafGlyphs.fontOf(s.ayahId)!;
+      }
+    }
+  }
+
+  static bool _fontsIn(List<MushafLine> lines) => _fontsOf(lines).every(_loaded.contains);
+
+  static Future<void> _load(List<MushafLine> lines) async {
+    for (final int f in _fontsOf(lines).toSet()) {
+      await MushafGlyphs.fontReady(f);
+      _loaded.add(f);
+    }
+  }
+
+  static void _put(String key, _Page p) {
+    _cache[key] = p; // newest last
     while (_cache.length > _keep) {
       // not disposed here: a RawImage may still hold it; the engine frees it with the last reference
       _cache.remove(_cache.keys.first);
     }
-    return made;
   }
 
-  /// Paints the neighbours one at a time, nearest first, and only while the pager is at rest.
-  static void warm(int page, MushafLines lines, Size box, double dpr, String Function(int) name, ScrollController pager) {
-    for (final int p in <int>[page + 1, page - 1, page + 2, page - 2, page + 3]) {
-      if (p < 1 || p > 604) {
-        continue;
-      }
-      _queue = _queue.then((_) async {
-        while (pager.hasClients && pager.position.isScrollingNotifier.value) {
-          await Future<void>.delayed(const Duration(milliseconds: 60));
+  /// The neighbours of [page], rasterised one at a time while the pager is at rest. A newer call replaces an older one.
+  static void warm(int page, MushafLines lines, ScrollController pager) {
+    final int round = ++_round;
+    unawaited(() async {
+      for (final int p in <int>[page + 1, page - 1, page + 2, page - 2, page + 3]) {
+        final Size? box = _box;
+        if (box == null || p < 1 || p > 604) {
+          continue;
         }
-        await _get(p, lines.page(p), box, dpr, null, null, name);
-      }).catchError((Object e) {});
-    }
+        await _load(lines.page(p));
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        while (pager.hasClients && pager.position.isScrollingNotifier.value) {
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+        }
+        if (round != _round) {
+          return;
+        }
+        final String key = _key(p, box, _dpr, null);
+        if (_cache.containsKey(key)) {
+          continue;
+        }
+        final (ui.Picture picture, double height, List<(Rect, int)> marks) = _paint(p, lines.page(p), box, _dpr, null, null, _name);
+        final ui.Image image = await picture.toImage((box.width * _dpr).ceil(), (height * _dpr).ceil());
+        picture.dispose();
+        _put(key, _Page(image, height, marks));
+      }
+    }()
+        .catchError((Object e) {
+      debugPrint('warm: $e');
+    }));
   }
 
-  static Future<_Page> _paint(int page, List<MushafLine> lines, Size box, double dpr, int? mark, Color? markColor, String Function(int) name) async {
-    await Future.wait(<Future<void>>[
-      for (final MushafLine l in lines) ...<Future<void>>[
-        if (l.kind == MushafLineKind.basmala) MushafGlyphs.fontReady(l.font),
-        for (final MushafSegment s in l.segments) MushafGlyphs.fontReady(MushafGlyphs.fontOf(s.ayahId)!),
-      ],
-    ]);
+  /// The page for this box, now. The fonts must already be loaded.
+  static _Page _now(int page, List<MushafLine> lines, Size box, double dpr, int? mark, Color? markColor) {
+    final String key = _key(page, box, dpr, mark);
+    _Page? p = _cache.remove(key);
+    if (p == null) {
+      final (ui.Picture picture, double height, List<(Rect, int)> marks) = _paint(page, lines, box, dpr, mark, markColor, _name);
+      p = _Page(picture.toImageSync((box.width * dpr).ceil(), (height * dpr).ceil()), height, marks);
+      picture.dispose();
+    }
+    _put(key, p);
+    return p;
+  }
+
+  static (ui.Picture, double, List<(Rect, int)>) _paint(int page, List<MushafLine> lines, Size box, double dpr, int? mark, Color? markColor, String Function(int) name) {
     // The same geometry as MushafPageLayout.
     final double width = box.width - 12;
     final double room = box.height - 40;
@@ -159,10 +206,7 @@ class MushafPageImages {
     }
     text(toArabicDigits(page), 'Amiri', 17, MushafPalette.heading, Offset(box.width / 2, y + 17));
 
-    final ui.Picture picture = recorder.endRecording();
-    final ui.Image image = await picture.toImage((box.width * dpr).ceil(), (height * dpr).ceil());
-    picture.dispose();
-    return _Page(image, height, marks);
+    return (recorder.endRecording(), height, marks);
   }
 }
 
@@ -191,24 +235,7 @@ class MushafPageImage extends StatefulWidget {
 }
 
 class _MushafPageImageState extends State<MushafPageImage> {
-  _Page? _shown;
-  String? _wanted;
-
-  void _want(Size box, double dpr) {
-    final String key = MushafPageImages._key(widget.page, box, dpr, widget.markId);
-    if (key == _wanted) {
-      return;
-    }
-    _wanted = key;
-    unawaited(MushafPageImages._get(widget.page, widget.lines.page(widget.page), box, dpr, widget.markId, widget.markColor, widget.surahName).then((_Page p) {
-      if (mounted && _wanted == key) {
-        setState(() => _shown = p);
-        MushafPageImages.warm(widget.page, widget.lines, box, dpr, widget.surahName, widget.pager);
-      }
-    }).catchError((Object e) {
-      debugPrint('page ${widget.page}: $e');
-    }));
-  }
+  bool _loading = false;
 
   @override
   Widget build(BuildContext context) {
@@ -217,11 +244,24 @@ class _MushafPageImageState extends State<MushafPageImage> {
       if (!MushafGlyphs.ready) {
         return const Center(child: Text('خطوط المصحف غير مثبّتة. ثبّت النسخة الكاملة FULL مرة واحدة.', textAlign: TextAlign.center));
       }
-      _want(box.biggest, dpr);
-      final _Page? p = _shown;
-      if (p == null) {
+      MushafPageImages._box = box.biggest;
+      MushafPageImages._dpr = dpr;
+      MushafPageImages._name = widget.surahName;
+      final List<MushafLine> lines = widget.lines.page(widget.page);
+      if (!MushafPageImages._fontsIn(lines)) {
+        if (!_loading) {
+          _loading = true;
+          unawaited(MushafPageImages._load(lines).then((_) {
+            _loading = false;
+            if (mounted) {
+              setState(() {});
+              MushafPageImages.warm(widget.page, widget.lines, widget.pager);
+            }
+          }));
+        }
         return const SizedBox.expand();
       }
+      final _Page p = MushafPageImages._now(widget.page, lines, box.biggest, dpr, widget.markId, widget.markColor);
       return SingleChildScrollView(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -234,7 +274,8 @@ class _MushafPageImageState extends State<MushafPageImage> {
               }
             }
           },
-          child: RawImage(image: p.image, width: box.maxWidth, height: p.height, fit: BoxFit.fill),
+          // drawn at its own size, never scaled to fit: a page can not be stretched
+          child: SizedBox(width: box.maxWidth, height: p.height, child: RawImage(image: p.image, scale: dpr, fit: BoxFit.none, alignment: Alignment.topCenter)),
         ),
       );
     });

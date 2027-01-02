@@ -12,10 +12,13 @@ class MushafPagePhysics extends PageScrollPhysics {
 
   // Critically damped and stiff enough to settle in about a third of a second: a page turn that lingers feels "stuck".
   @override
-  SpringDescription get spring => const SpringDescription(mass: 0.5, stiffness: 140, damping: 16.8);
+  SpringDescription get spring => const SpringDescription(mass: 0.5, stiffness: 260, damping: 16.8);
 
   @override
   double get minFlingVelocity => 60;
+
+  @override
+  double get minFlingDistance => 8; // a very short flick is enough
 
   /// A fifth of the page is enough to turn it, however slowly the finger moved (the default asks for half); a flick of
   /// any length turns it too. The finger's last direction decides, so dragging back cancels.

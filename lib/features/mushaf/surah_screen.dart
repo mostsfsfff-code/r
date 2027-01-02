@@ -69,6 +69,10 @@ class _SurahScreenState extends ConsumerState<SurahScreen> {
   void _onPageChanged(int i) {
     final int page = i + 1;
     setState(() => _page = page);
+    final MushafLines? lines = ref.read(mushafLinesProvider).value;
+    if (lines != null) {
+      MushafPageImages.warm(page, lines, _pages);
+    }
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 600), () => LastRead.save(page));
     unawaited(prefetchPagesAround(context, page, stillWanted: () => mounted && _page == page));

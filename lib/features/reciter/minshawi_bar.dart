@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
@@ -152,6 +153,73 @@ class _MinshawiBarState extends State<MinshawiBar> {
           if (_error != null) Text(_error!, textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, color: MushafPalette.wrong)),
         ],
       ),
+    );
+  }
+}
+
+/// The reader's OWN voice for one word, cut out of the ayah recording (16 kHz mono 16-bit), so a judgement can be checked.
+class MyVoiceButton extends StatefulWidget {
+  const MyVoiceButton({super.key, required this.pcm, required this.startSec, required this.endSec});
+
+  final Int16List? pcm;
+  final double? startSec;
+  final double? endSec;
+
+  @override
+  State<MyVoiceButton> createState() => _MyVoiceButtonState();
+}
+
+class _MyVoiceButtonState extends State<MyVoiceButton> {
+  final AudioPlayer _player = AudioPlayer();
+
+  @override
+  void dispose() {
+    unawaited(_player.dispose());
+    super.dispose();
+  }
+
+  Future<void> _play() async {
+    final Int16List pcm = widget.pcm!;
+    // the model's word edges are tight: a little air on both sides keeps the first and last letters whole
+    final int from = ((widget.startSec! - 0.2) * 16000).round().clamp(0, pcm.length);
+    final int to = ((widget.endSec! + 0.3) * 16000).round().clamp(from, pcm.length);
+    final Int16List cut = pcm.sublist(from, to);
+    final ByteData h = ByteData(44);
+    void tag(int at, String s) {
+      for (int i = 0; i < 4; i++) {
+        h.setUint8(at + i, s.codeUnitAt(i));
+      }
+    }
+
+    tag(0, 'RIFF');
+    h.setUint32(4, 36 + cut.length * 2, Endian.little);
+    tag(8, 'WAVE');
+    tag(12, 'fmt ');
+    h.setUint32(16, 16, Endian.little);
+    h.setUint16(20, 1, Endian.little); // PCM
+    h.setUint16(22, 1, Endian.little); // mono
+    h.setUint32(24, 16000, Endian.little);
+    h.setUint32(28, 32000, Endian.little);
+    h.setUint16(32, 2, Endian.little);
+    h.setUint16(34, 16, Endian.little);
+    tag(36, 'data');
+    h.setUint32(40, cut.length * 2, Endian.little);
+    final File file = File('${(await getTemporaryDirectory()).path}/my_word.wav');
+    await file.writeAsBytes(<int>[...h.buffer.asUint8List(), ...cut.buffer.asUint8List(0, cut.length * 2)], flush: true);
+    await _player.stop();
+    await _player.setAudioSource(AudioSource.file(file.path));
+    await _player.setSpeed(Minshawi.speed);
+    unawaited(_player.play());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool has = widget.pcm != null && widget.startSec != null && widget.endSec != null;
+    return OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(foregroundColor: MushafPalette.ink, side: const BorderSide(color: MushafPalette.gold), minimumSize: const Size(220, 48)),
+      onPressed: has ? () => unawaited(_play().catchError((Object e) => debugPrint('my voice: $e'))) : null,
+      icon: const Icon(Icons.record_voice_over_rounded),
+      label: Text(has ? 'استمع لنطقك أنت' : 'لا يوجد تسجيل لنطقك لهذه الكلمة', style: const TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w800)),
     );
   }
 }

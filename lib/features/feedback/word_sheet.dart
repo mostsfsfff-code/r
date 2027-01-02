@@ -142,6 +142,7 @@ class _WordSheetState extends State<_WordSheet> {
         Text(MadinaText.word(s.wordText), textDirection: TextDirection.rtl, textAlign: TextAlign.center, style: TextStyle(fontFamily: MadinaText.fontFamily, fontWeight: MadinaText.weight, fontSize: 40, height: 1.7, color: MushafPalette.ink)),
         Text('سورة ${s.surahName} • الآية ${toArabicDigits(s.ayahNumber)} • الكلمة ${toArabicDigits(s.wordIndex + 1)} من ${toArabicDigits(s.wordCount)}', style: TextStyle(fontFamily: 'Tajawal', fontSize: 13.5, color: MushafPalette.mutedInk)),
         MinshawiBar(surah: s.surahId, ayah: s.ayahNumber, word: s.wordIndex),
+        MyVoiceButton(pcm: widget.audio(), startSec: s.startSec, endSec: s.endSec),
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
